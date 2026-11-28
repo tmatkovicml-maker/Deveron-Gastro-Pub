@@ -108,6 +108,10 @@ button.del{background:#fdecea;color:#b71c1c;border:none;padding:.35rem .6rem;bor
       <p class="hint" style="margin-top:.5rem">Link dobijete na business.google.com → „Zatraži recenzije” (Get more reviews) → Kopiraj. Gumb „Ocijenite nas na Googleu” pojavi se na webu i gostu nakon narudžbe za van i kad zatraži račun.</p>
     </div>
     <div class="box switch">
+      <div><b>Deveron klub 🎁</b><div class="muted" id="cl-state">…</div></div>
+      <button id="cl-toggle" onclick="toggleClub()">…</button>
+    </div>
+    <div class="box switch">
       <div><b>AI asistent na webu</b><div class="muted" id="ai-state">…</div></div>
       <button id="ai-toggle" onclick="toggleAI()">…</button>
     </div>
@@ -353,8 +357,9 @@ function clubSave(){
   }).catch(function(e){ out.textContent = e === 'invalid' ? '✗ Broj vlasnika nije ispravan' : '✗ Nije spremljeno'; });
 }
 function clubOn(cb){
+  if (!cb.checked && !confirm('Isključiti Deveron klub? Neposlane poruke članovima bit će otkazane.')) { cb.checked = true; return; }
   kpost('/api/admin/club/settings', {gifts: clubGifts(), owner: document.getElementById('k-owner').value.trim(), on: cb.checked}).then(function(d){
-    delete document.getElementById('k-gifts').dataset.dirty; drawClub(d);
+    delete document.getElementById('k-gifts').dataset.dirty; drawClub(d); loadSwitch();
   }).catch(function(e){
     cb.checked = !cb.checked;
     alert(e === 'gift_needed' ? 'Prvo upišite poklon za dobrodošlicu (hrvatski) i spremite.' : 'Nije spremljeno.');
@@ -388,7 +393,7 @@ function clubSend(btn){
   kpost('/api/admin/club/campaign', {hr: hr, en: en}).then(function(d){
     alert('✓ ' + d.queued + ' poruka čeka slanje. Šalju se od 09:00 do 20:30, oko 40 svakih 15 minuta.');
     document.getElementById('k-hr').value = ''; document.getElementById('k-en').value = ''; clubCount(); loadClub();
-  }).catch(function(){ alert('Nije uspjelo.'); }).then(function(){ btn.disabled = false; });
+  }).catch(function(e){ alert(e === 'club_off' ? 'Klub je isključen. Uključite ga pa pošaljite ponudu.' : 'Nije uspjelo.'); }).then(function(){ btn.disabled = false; });
 }
 function clubDel(id, btn){
   if (!confirm('Obrisati člana i njegove kodove?')) return;
@@ -656,6 +661,19 @@ function drawSwitch(){
   rb.textContent = rs ? '⏸ Isključi' : '▶ Uključi rezervacije'; rb.className = rs ? 'on' : 'off';
   var a = document.getElementById('ai-toggle');
   a.textContent = ai ? '⏸ Pauziraj' : '▶ Uključi AI asistenta'; a.className = ai ? 'on' : 'off';
+  var cl = SET.club, sms = SET.club_sms ? '' : ' <span style="color:#b26a00">SMS još nije povezan (SMS_USER i SMS_PASS u Cloudflareu).</span>';
+  document.getElementById('cl-state').innerHTML = (cl ? '<span style="color:var(--green);font-weight:bold">● Uključeno</span> – gosti se učlanjuju na deveronpub.com/klub.html, kodovi i ponude šalju se SMS-om. Članova: ' + (SET.club_members || 0) + '.'
+    : '<span style="color:#b71c1c;font-weight:bold">● Isključeno</span> – nema novih članova ni poruka članovima. Već poslani kodovi i dalje vrijede.') + sms;
+  var cb = document.getElementById('cl-toggle');
+  cb.textContent = cl ? '⏸ Isključi klub' : '▶ Uključi klub'; cb.className = cl ? 'on' : 'off';
+}
+function toggleClub(){
+  var btn = document.getElementById('cl-toggle'), on = !SET.club;
+  if (!on && !confirm('Isključiti Deveron klub? Neposlane poruke članovima bit će otkazane.')) return;
+  btn.disabled = true;
+  kpost('/api/admin/club/settings', {on: on}).then(function(d){ if (KD) drawClub(d); })
+    .catch(function(e){ alert(e === 'gift_needed' ? 'Prvo u kartici „Klub” upišite poklon za dobrodošlicu (hrvatski) i spremite.' : 'Nije spremljeno.'); })
+    .then(function(){ btn.disabled = false; loadSwitch(); });
 }
 function loadSwitch(){ api('/api/admin/settings').then(function(d){ SET = d; drawSwitch(); }); }
 function setSetting(obj, btn){

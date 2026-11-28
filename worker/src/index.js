@@ -480,7 +480,8 @@ export class Orders extends DurableObject {
   adminStatus() {
     const [day, n] = (this.setting('ai_day') || ':0').split(':');
     return { ...this.status(), ai_switch: this.setting('ai') === '1', ai_key: !!this.env.ANTHROPIC_API_KEY,
-      ai_today: day === new Date().toISOString().slice(0, 10) ? +n : 0, ai_limit: dailyLimit(this.env) };
+      ai_today: day === new Date().toISOString().slice(0, 10) ? +n : 0, ai_limit: dailyLimit(this.env),
+      club_sms: smsConfigured(this.env), club_members: this.sql.exec('SELECT COUNT(*) AS n FROM club_members').one().n };
   }
 
   setSettings(s) {
@@ -584,7 +585,7 @@ export class Orders extends DurableObject {
     this.sql.exec('UPDATE club_codes SET used = ? WHERE code = ?', now, code);
     this.sql.exec('UPDATE club_members SET last_visit = ?, visits = visits + 1 WHERE id = ?', now, row.member);
     const m = this.clubMember(row.member);
-    if (c.kind === 'welcome' && m && m.ref_by) {
+    if (c.kind === 'welcome' && m && m.ref_by && this.clubOn()) {
       const by = this.clubMember(m.ref_by);
       if (by) this.clubGift(by, 'friend');
     }
@@ -651,7 +652,8 @@ export class Orders extends DurableObject {
     if (!force && (z.min < SMS_FROM || z.min > SMS_UNTIL)) return { sent: 0, reason: 'night' };
     const now = Date.now();
     this.sql.exec("UPDATE club_msgs SET status = 'queued' WHERE status = 'sending' AND tried < ?", now - 10 * 60 * 1000);
-    const rows = this.sql.exec("SELECT * FROM club_msgs WHERE status = 'queued' ORDER BY id LIMIT ?", SMS_BATCH).toArray();
+    const rows = this.sql.exec(`SELECT * FROM club_msgs WHERE status = 'queued' ${this.clubOn() ? '' : "AND kind IN ('summary', 'test')"}
+      ORDER BY id LIMIT ?`, SMS_BATCH).toArray();
     // Claimed before sending, so a second run at the same time does not send them twice
     for (const r of rows) this.sql.exec("UPDATE club_msgs SET status = 'sending', tried = ? WHERE id = ?", now, r.id);
     let sent = 0;
@@ -671,6 +673,7 @@ export class Orders extends DurableObject {
 
   // An offer for all members, in Croatian or English depending on the member, each with their unsubscribe link
   clubCampaign(texts) {
+    if (!this.clubOn()) return { error: 'club_off', status: 409 };
     const members = this.sql.exec('SELECT * FROM club_members').toArray();
     for (const m of members) {
       const text = smsLang(m.lang) === 'hr' ? texts.hr : (texts.en || texts.hr);
@@ -713,6 +716,8 @@ export class Orders extends DurableObject {
     if (typeof s.on === 'boolean') {
       if (s.on && !(this.clubGifts().welcome || {}).hr) return { error: 'gift_needed', status: 400 };
       this.sql.exec("UPDATE settings SET v = ? WHERE k = 'club'", s.on ? '1' : '0');
+      if (!s.on) this.sql.exec(`UPDATE club_msgs SET status = 'failed', error = 'Klub isključen – nije poslano'
+        WHERE status IN ('queued', 'sending') AND kind NOT IN ('summary', 'test')`);
     }
     return this.adminClub();
   }
@@ -1391,6 +1396,7 @@ export default {
         const hr = str(body.hr, 320), en = str(body.en, 320);
         if (!hr) return json({ error: 'invalid' }, 400);
         const res = await store.clubCampaign({ hr, en });
+        if (res.error) return json(res, res.status);
         ctx.waitUntil(store.clubFlush());
         return json(res);
       }
