@@ -15,3 +15,7 @@ class_name = "Orders"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Orders"]
+
+# Deveron klub: birthday and reminder codes, the Monday summary and sending queued SMS
+[triggers]
+crons = ["*/15 * * * *"]

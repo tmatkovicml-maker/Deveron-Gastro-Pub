@@ -55,7 +55,8 @@ import WAITER_PAGE from './waiter.html';
 import ADMIN_PAGE from './admin.html';
 import KITCHEN_PAGE from './kitchen.html';
 import HACCP_PAGE from './haccp.html';
-import { askClaude, validChat, menuNames } from './ai.js';
+import { askClaude, validChat, menuNames, draftOffer } from './ai.js';
+import { CODE_DAYS, KINDS, randomCode, normClubCode, shortDate, smsConfigured, sendSms, smsLang, codeSms, offerFooter, inviteLink } from './club.js';
 
 const SITE_ORIGINS = ['https://deveronpub.com', 'https://www.deveronpub.com'];
 // Terrace as in the till (x, y = centre in per cent of the floor plan); ids stay the QR numbers
@@ -80,6 +81,10 @@ const DEFAULT_HACCP = [
   ['task', 'Čišćenje unutrašnjosti hladnjaka', 'weekly'], ['task', 'Čišćenje nape i filtera', 'weekly'],
   ['task', 'Pregled klopki za štetnike (DDD)', 'monthly'], ['task', 'Odmrzavanje i čišćenje zamrzivača', 'monthly'],
 ];
+// Deveron klub: SMS go out between 09:00 and 20:30, at most 40 per run of the 15-minute timer.
+// Members who have not come for two years are removed; the message log is kept 90 days.
+const SMS_FROM = 9 * 60, SMS_UNTIL = 20 * 60 + 30, SMS_BATCH = 40;
+const KEEP_CLUB = 730 * DAY, KEEP_CLUB_MSGS = 90 * DAY, BACK_AFTER = 30 * DAY, BACK_REPEAT = 60 * DAY;
 const TAKEAWAY_FROM = 8 * 60, TAKEAWAY_UNTIL = 21 * 60 + 30;   // minutes of the day, Croatian time
 const CLOSED_DAYS = [[12, 25]];                                // [month, day]
 const DEFAULT_TIERS = '100:10,300:15';
@@ -204,6 +209,19 @@ export class Orders extends DurableObject {
       id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL,
       point INTEGER, name TEXT, value REAL, ok INTEGER NOT NULL DEFAULT 1, action TEXT, who TEXT NOT NULL, data TEXT)`);
     this.sql.exec('CREATE INDEX IF NOT EXISTS haccp_day ON haccp_log (day)');
+    // Deveron klub (see club.js). bday is "MM-DD" or ''; token is for the unsubscribe link, ref for invite links
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS club_members (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL, name TEXT NOT NULL, phone TEXT NOT NULL UNIQUE,
+      bday TEXT NOT NULL DEFAULT '', lang TEXT, token TEXT NOT NULL, ref TEXT NOT NULL UNIQUE, ref_by INTEGER,
+      last_visit INTEGER, visits INTEGER NOT NULL DEFAULT 0)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS club_codes (
+      code TEXT PRIMARY KEY, member INTEGER NOT NULL, kind TEXT NOT NULL, gift TEXT NOT NULL,
+      created INTEGER NOT NULL, expires INTEGER NOT NULL, used INTEGER)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS club_msgs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL, member INTEGER, phone TEXT NOT NULL, kind TEXT NOT NULL,
+      text TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', tries INTEGER NOT NULL DEFAULT 0, tried INTEGER, sent INTEGER, error TEXT)`);
+    this.sql.exec(`INSERT OR IGNORE INTO settings (k, v) VALUES ('club', '0'), ('club_gifts', '{}'), ('club_owner', ''),
+      ('club_daily', ''), ('club_monday', '')`);
   }
 
   cleanup(now) {
@@ -217,6 +235,9 @@ export class Orders extends DurableObject {
     this.sql.exec('DELETE FROM reservations WHERE created < ?', now - KEEP_ORDERS);
     this.sql.exec("UPDATE reservations SET name = '', phone = '' WHERE day < ? AND phone != ''", addDays(zagrebDay(), -KEEP_RES_CONTACT_DAYS));
     this.sql.exec('DELETE FROM haccp_log WHERE created < ?', now - KEEP_HACCP);
+    this.sql.exec('DELETE FROM club_msgs WHERE created < ?', now - KEEP_CLUB_MSGS);
+    this.sql.exec('DELETE FROM club_members WHERE COALESCE(last_visit, created) < ?', now - KEEP_CLUB);
+    this.sql.exec('DELETE FROM club_codes WHERE expires < ? OR member NOT IN (SELECT id FROM club_members)', now - 90 * DAY);
   }
 
   // ---- HACCP ----
@@ -345,6 +366,7 @@ export class Orders extends DurableObject {
       this.sql.exec('UPDATE reservations SET status = ?, tables = ?, decided = ? WHERE id = ?', status, JSON.stringify(ids), Date.now(), id);
     } else {
       this.sql.exec('UPDATE reservations SET status = ?, decided = ? WHERE id = ?', status, Date.now(), id);
+      if (action === 'arrived') this.clubVisit(r.phone);
     }
     return { ok: true };
   }
@@ -448,7 +470,8 @@ export class Orders extends DurableObject {
 
   status(table) {
     const res = { takeaway: this.takeawayEnabled(), ai: this.aiEnabled(), soldout: this.soldout(), reservations: this.resEnabled(),
-      review: this.setting('review') || '' };
+      review: this.setting('review') || '', club: this.clubOn(),
+      club_gift: this.clubOn() ? (this.clubGifts().welcome || null) : null };
     if (table) res.table = this.tableNames()[table] || null;
     return res;
   }
@@ -480,6 +503,218 @@ export class Orders extends DurableObject {
     this.sql.exec("UPDATE settings SET v = ? WHERE k = 'ai_day'", today + ':' + (used + 1));
     this.sql.exec('INSERT INTO limits (k, at) VALUES (?, ?)', 'ai:' + ip, now);
     return { ok: true };
+  }
+
+  // ---- Deveron klub ----
+  clubOn() {
+    return this.setting('club') === '1';
+  }
+
+  clubGifts() {
+    try { return JSON.parse(this.setting('club_gifts') || '{}'); } catch { return {}; }
+  }
+
+  clubMember(id) {
+    return id ? this.sql.exec('SELECT * FROM club_members WHERE id = ?', id).toArray()[0] : null;
+  }
+
+  queueSms(member, phone, kind, text) {
+    this.sql.exec('INSERT INTO club_msgs (created, member, phone, kind, text) VALUES (?, ?, ?, ?, ?)', Date.now(), member, phone, kind, text);
+  }
+
+  // A new code for a member with the gift set in the admin page for that kind, and its SMS
+  clubGift(m, kind) {
+    const g = this.clubGifts()[kind] || {};
+    const gift = smsLang(m.lang) === 'hr' ? g.hr : (g.en || g.hr);
+    if (!gift) return null;
+    let code;
+    do { code = 'DK-' + randomCode(4); } while (this.sql.exec('SELECT code FROM club_codes WHERE code = ?', code).toArray()[0]);
+    const now = Date.now(), expires = now + CODE_DAYS[kind] * DAY;
+    this.sql.exec('INSERT INTO club_codes (code, member, kind, gift, created, expires) VALUES (?, ?, ?, ?, ?, ?)', code, m.id, kind, gift, now, expires);
+    this.queueSms(m.id, m.phone, kind, codeSms(kind, m.lang, {
+      name: m.name.split(/\s+/)[0], gift, code, until: shortDate(expires), invite: inviteLink(m.ref), token: m.token }));
+    return code;
+  }
+
+  clubJoin(r, ip) {
+    if (!this.clubOn()) return { error: 'paused', status: 403 };
+    const now = Date.now();
+    this.cleanup(now);
+    if (this.count('cj:' + ip, now - 10 * 60 * 1000) >= 5 || this.count('cjp:' + r.phone, now - DAY) >= 2) return { error: 'too_many', status: 429 };
+    this.sql.exec('INSERT INTO limits (k, at) VALUES (?, ?), (?, ?)', 'cj:' + ip, now, 'cjp:' + r.phone, now);
+    // Already a member: no second welcome gift
+    if (this.sql.exec('SELECT id FROM club_members WHERE phone = ?', r.phone).toArray()[0]) return { ok: true, already: true };
+    let ref;
+    do { ref = randomCode(6); } while (this.sql.exec('SELECT id FROM club_members WHERE ref = ?', ref).toArray()[0]);
+    const by = r.ref ? this.sql.exec('SELECT id FROM club_members WHERE ref = ?', r.ref).toArray()[0] : null;
+    const m = this.sql.exec(`INSERT INTO club_members (created, name, phone, bday, lang, token, ref, ref_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`, now, r.name, r.phone, r.bday, r.lang, randomCode(10), ref, by ? by.id : null).one();
+    this.clubGift(m, 'welcome');
+    return { ok: true };
+  }
+
+  // Unsubscribe: the member, their codes and unsent messages are deleted
+  clubOut(token) {
+    const m = this.sql.exec('SELECT id FROM club_members WHERE token = ?', token).toArray()[0];
+    if (m) this.clubDelete(m.id);
+    return { ok: true };
+  }
+
+  clubDelete(id) {
+    this.sql.exec("DELETE FROM club_msgs WHERE member = ? AND status IN ('queued', 'sending')", id);
+    this.sql.exec('DELETE FROM club_codes WHERE member = ?', id);
+    this.sql.exec('DELETE FROM club_members WHERE id = ?', id);
+    return { ok: true };
+  }
+
+  clubCode(code) {
+    const c = this.sql.exec(`SELECT c.*, m.name FROM club_codes c JOIN club_members m ON m.id = c.member WHERE c.code = ?`, code).toArray()[0];
+    if (!c) return { found: false };
+    return { found: true, code: c.code, kind: c.kind, gift: c.gift, name: c.name, expires: c.expires, used: c.used,
+      valid: !c.used && c.expires >= Date.now() };
+  }
+
+  // The waiter redeems a code: counts as a visit; the first visit of an invited guest earns the inviter a gift
+  clubUse(code) {
+    const c = this.clubCode(code);
+    if (!c.found) return { error: 'not_found', status: 404 };
+    if (!c.valid) return { error: c.used ? 'used' : 'expired', status: 409 };
+    const now = Date.now();
+    const row = this.sql.exec('SELECT member FROM club_codes WHERE code = ?', code).one();
+    this.sql.exec('UPDATE club_codes SET used = ? WHERE code = ?', now, code);
+    this.sql.exec('UPDATE club_members SET last_visit = ?, visits = visits + 1 WHERE id = ?', now, row.member);
+    const m = this.clubMember(row.member);
+    if (c.kind === 'welcome' && m && m.ref_by) {
+      const by = this.clubMember(m.ref_by);
+      if (by) this.clubGift(by, 'friend');
+    }
+    return { ok: true, ...this.clubCode(code) };
+  }
+
+  clubVisit(phone) {
+    if (phone) this.sql.exec('UPDATE club_members SET last_visit = ?, visits = visits + 1 WHERE phone = ?', Date.now(), phone);
+  }
+
+  // Once a day: birthday gifts a week ahead, and a gift for members who have not come for 30 days
+  clubDaily() {
+    if (!this.clubOn()) return;
+    const now = Date.now();
+    const target = addDays(zagrebDay(), 7).slice(5);
+    const bdays = this.sql.exec(`SELECT * FROM club_members m WHERE bday = ? AND NOT EXISTS
+      (SELECT 1 FROM club_codes c WHERE c.member = m.id AND c.kind = 'birthday' AND c.created > ?)`, target, now - 300 * DAY).toArray();
+    for (const m of bdays) this.clubGift(m, 'birthday');
+    const away = this.sql.exec(`SELECT * FROM club_members m WHERE COALESCE(last_visit, created) < ?
+      AND NOT EXISTS (SELECT 1 FROM club_codes c WHERE c.member = m.id AND c.kind = 'back' AND c.created > ?)
+      AND NOT EXISTS (SELECT 1 FROM club_codes c WHERE c.member = m.id AND c.used IS NULL AND c.expires > ?)
+      ORDER BY id LIMIT 50`, now - BACK_AFTER, now - BACK_REPEAT, now).toArray();
+    for (const m of away) this.clubGift(m, 'back');
+  }
+
+  // Monday morning: last week in one SMS to the owner
+  clubMonday() {
+    const owner = this.setting('club_owner');
+    if (!owner) return;
+    const now = Date.now(), from = now - 7 * DAY, today = zagrebDay();
+    const n = (q, ...a) => this.sql.exec(q, ...a).one().n;
+    const next = Array.from({ length: 7 }, (_, i) => addDays(today, i).slice(5));
+    const text = [
+      `Deveron · tjedan ${shortDate(from)}–${shortDate(now - DAY)}`,
+      `Narudžbe za stolom: ${n('SELECT COUNT(*) AS n FROM orders WHERE created >= ?', from)}`,
+      `Za van: ${n("SELECT COUNT(*) AS n FROM takeaway WHERE created >= ? AND status = 'done'", from)}`,
+      `Rezervacije: ${n("SELECT COUNT(*) AS n FROM reservations WHERE day >= ? AND day < ? AND status IN ('confirmed', 'arrived')", addDays(today, -7), today)}`,
+      `Klub: ${n('SELECT COUNT(*) AS n FROM club_members WHERE created >= ?', from)} novih (ukupno ${n('SELECT COUNT(*) AS n FROM club_members')}), iskorišteno kodova ${n('SELECT COUNT(*) AS n FROM club_codes WHERE used >= ?', from)}`,
+      `Rođendani idući tjedan: ${n(`SELECT COUNT(*) AS n FROM club_members WHERE bday IN (${next.map(() => '?').join(',')})`, ...next)}`,
+      `HACCP odstupanja: ${n("SELECT COUNT(*) AS n FROM haccp_log WHERE created >= ? AND ok = 0", from)}`,
+    ].join('\n');
+    this.queueSms(null, owner, 'summary', text);
+  }
+
+  // Every 15 minutes (cron): the daily and Monday jobs when due, then send what is waiting
+  async tick() {
+    const z = zagrebNow(), today = zagrebDay();
+    this.cleanup(Date.now());
+    if (z.min >= 10 * 60 && this.setting('club_daily') !== today) {
+      this.sql.exec("UPDATE settings SET v = ? WHERE k = 'club_daily'", today);
+      this.clubDaily();
+    }
+    if (new Date(today + 'T12:00:00Z').getUTCDay() === 1 && z.min >= 9 * 60 && this.setting('club_monday') !== today) {
+      this.sql.exec("UPDATE settings SET v = ? WHERE k = 'club_monday'", today);
+      this.clubMonday();
+    }
+    return this.clubFlush();
+  }
+
+  // Sends waiting messages through the SMS gateway (daytime only unless forced); each is tried three times
+  async clubFlush(force = false) {
+    if (!smsConfigured(this.env)) return { sent: 0, reason: 'no_sms' };
+    const z = zagrebNow();
+    if (!force && (z.min < SMS_FROM || z.min > SMS_UNTIL)) return { sent: 0, reason: 'night' };
+    const now = Date.now();
+    this.sql.exec("UPDATE club_msgs SET status = 'queued' WHERE status = 'sending' AND tried < ?", now - 10 * 60 * 1000);
+    const rows = this.sql.exec("SELECT * FROM club_msgs WHERE status = 'queued' ORDER BY id LIMIT ?", SMS_BATCH).toArray();
+    // Claimed before sending, so a second run at the same time does not send them twice
+    for (const r of rows) this.sql.exec("UPDATE club_msgs SET status = 'sending', tried = ? WHERE id = ?", now, r.id);
+    let sent = 0;
+    for (const r of rows) {
+      try {
+        await sendSms(this.env, r.phone, r.text);
+        this.sql.exec("UPDATE club_msgs SET status = 'sent', sent = ?, error = NULL WHERE id = ?", Date.now(), r.id);
+        sent++;
+      } catch (e) {
+        const tries = r.tries + 1;
+        this.sql.exec('UPDATE club_msgs SET status = ?, tries = ?, error = ? WHERE id = ?',
+          tries >= 3 ? 'failed' : 'queued', tries, String(e?.message || e).slice(0, 300), r.id);
+      }
+    }
+    return { sent, of: rows.length };
+  }
+
+  // An offer for all members, in Croatian or English depending on the member, each with their unsubscribe link
+  clubCampaign(texts) {
+    const members = this.sql.exec('SELECT * FROM club_members').toArray();
+    for (const m of members) {
+      const text = smsLang(m.lang) === 'hr' ? texts.hr : (texts.en || texts.hr);
+      this.queueSms(m.id, m.phone, 'offer', text + '\n' + offerFooter(m.lang, m.token));
+    }
+    return { queued: members.length };
+  }
+
+  async clubTest() {
+    const owner = this.setting('club_owner');
+    if (!owner) return { error: 'no_owner', status: 400 };
+    if (!smsConfigured(this.env)) return { error: 'no_sms', status: 400 };
+    this.queueSms(null, owner, 'test', 'Deveron: probna poruka iz sustava. SMS radi.');
+    const id = this.sql.exec('SELECT MAX(id) AS id FROM club_msgs').one().id;
+    await this.clubFlush(true);
+    return this.sql.exec('SELECT status AS state, error FROM club_msgs WHERE id = ?', id).one();
+  }
+
+  adminClub() {
+    const now = Date.now(), n = (q, ...a) => this.sql.exec(q, ...a).one().n;
+    const members = this.sql.exec(`SELECT m.id, m.created, m.name, m.phone, m.bday, m.lang, m.last_visit, m.visits, b.name AS ref_name
+      FROM club_members m LEFT JOIN club_members b ON b.id = m.ref_by ORDER BY m.id DESC`).toArray();
+    const msgs = this.sql.exec('SELECT id, created, phone, kind, text, status, error, sent FROM club_msgs ORDER BY id DESC LIMIT 80').toArray();
+    return {
+      on: this.clubOn(), gifts: this.clubGifts(), owner: this.setting('club_owner'), sms: smsConfigured(this.env),
+      stats: {
+        members: members.length, new7: n('SELECT COUNT(*) AS n FROM club_members WHERE created >= ?', now - 7 * DAY),
+        used30: n('SELECT COUNT(*) AS n FROM club_codes WHERE used >= ?', now - 30 * DAY),
+        open: n('SELECT COUNT(*) AS n FROM club_codes WHERE used IS NULL AND expires >= ?', now),
+        queued: n("SELECT COUNT(*) AS n FROM club_msgs WHERE status IN ('queued', 'sending')"),
+        failed7: n("SELECT COUNT(*) AS n FROM club_msgs WHERE status = 'failed' AND created >= ?", now - 7 * DAY),
+      },
+      members, msgs,
+    };
+  }
+
+  setClub(s) {
+    if (s.gifts) this.sql.exec("UPDATE settings SET v = ? WHERE k = 'club_gifts'", JSON.stringify(s.gifts));
+    if (typeof s.owner === 'string') this.sql.exec("UPDATE settings SET v = ? WHERE k = 'club_owner'", s.owner);
+    if (typeof s.on === 'boolean') {
+      if (s.on && !(this.clubGifts().welcome || {}).hr) return { error: 'gift_needed', status: 400 };
+      this.sql.exec("UPDATE settings SET v = ? WHERE k = 'club'", s.on ? '1' : '0');
+    }
+    return this.adminClub();
   }
 
   card(code) {
@@ -590,6 +825,7 @@ export class Orders extends DurableObject {
       this.sql.exec("UPDATE takeaway SET status = 'rejected', closed = ? WHERE id = ?", now, id);
     } else if (action === 'done' && t.status !== 'done') {
       this.sql.exec("UPDATE takeaway SET status = 'done', closed = ? WHERE id = ?", now, id);
+      this.clubVisit(t.phone);
       if (t.card) {
         const paid = Math.round(euros(t.total) * (100 - t.discount)) / 100;
         this.sql.exec('UPDATE cards SET spent = spent + ?, orders = orders + 1, last_used = ? WHERE code = ?', paid, now, t.card);
@@ -788,6 +1024,39 @@ function validHaccpPoints(body) {
   return out;
 }
 
+// Joining the club: name, phone, optional birthday ("MM-DD") and the guest's consent to SMS offers
+function validClubJoin(body) {
+  const name = str(body?.name, 60), phone = normPhone(body?.phone), b = str(body?.bday, 5);
+  if (!name || !phone || body.consent !== true) return null;
+  let bday = '';
+  if (b) {
+    const m = b.match(/^(\d{2})-(\d{2})$/);
+    if (!m || +m[1] < 1 || +m[1] > 12 || +m[2] < 1 || +m[2] > 31) return null;
+    bday = b;
+  }
+  const ref = str(body.ref, 6).toUpperCase();
+  return { name, phone, bday, lang: str(body.lang, 4).toUpperCase(), ref: /^[A-Z0-9]{6}$/.test(ref) ? ref : '' };
+}
+
+// Gift texts per kind of code, Croatian and English
+function validClubSettings(body) {
+  const out = {};
+  if (body?.gifts !== undefined) {
+    if (typeof body.gifts !== 'object' || !body.gifts) return null;
+    out.gifts = {};
+    for (const k of KINDS) {
+      const g = body.gifts[k] || {};
+      out.gifts[k] = { hr: str(g.hr, 80), en: str(g.en, 80) };
+    }
+  }
+  if (body?.owner !== undefined) {
+    out.owner = str(body.owner, 30) ? normPhone(body.owner) : '';
+    if (str(body.owner, 30) && !out.owner) return null;
+  }
+  if (typeof body?.on === 'boolean') out.on = body.on;
+  return out;
+}
+
 // Two admin logins (you and the owner), same rights
 function adminError(request, env) {
   const pins = [env.ADMIN_PIN, env.OWNER_PIN].map(p => String(p || '').trim()).filter(Boolean);
@@ -798,7 +1067,7 @@ function adminError(request, env) {
 const html = page => new Response(page, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
     const store = env.ORDERS.get(env.ORDERS.idFromName('deveron'));
@@ -891,6 +1160,23 @@ export default {
       return json(res, res.status || 200, c);
     }
 
+    if (path === '/api/club/join' && request.method === 'POST') {
+      let body;
+      try { body = await request.json(); } catch { return json({ error: 'bad_json' }, 400, c); }
+      const r = validClubJoin(body);
+      if (!r) return json({ error: 'invalid' }, 400, c);
+      const res = await store.clubJoin(r, ip);
+      if (res.ok && !res.already) ctx.waitUntil(store.clubFlush());
+      return json(res, res.status || 200, c);
+    }
+
+    if (path === '/api/club/out' && request.method === 'POST') {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const t = str(body.t, 10).toUpperCase();
+      return json(/^[A-Z0-9]{10}$/.test(t) ? await store.clubOut(t) : { ok: true }, 200, c);
+    }
+
     if (path === '/api/loyalty' && request.method === 'GET') {
       const code = normCard(url.searchParams.get('card'));
       return json(code ? await store.loyalty(code) : { valid: false }, 200, { ...c, 'Cache-Control': 'no-store' });
@@ -958,6 +1244,20 @@ export default {
       const tables = Array.isArray(body.tables) ? body.tables.map(tableId).filter(Boolean).slice(0, 20) : [];
       const res = await store.setReservation(+m[1], m[2], tables);
       return json(res, res.status || 200);
+    }
+
+    m = path.match(/^\/api\/club\/code\/([A-Za-z0-9-]+)(\/use)?$/);
+    if (m) {
+      const err = pinError(request, env);
+      if (err) return json({ error: err }, 401);
+      const code = normClubCode(m[1]);
+      if (!code) return json({ found: false });
+      if (m[2] && request.method === 'POST') {
+        const res = await store.clubUse(code);
+        if (res.ok) ctx.waitUntil(store.clubFlush());
+        return json(res, res.status || 200);
+      }
+      if (!m[2] && request.method === 'GET') return json(await store.clubCode(code));
     }
 
     if (path === '/api/menu-names' && request.method === 'GET') {
@@ -1060,6 +1360,46 @@ export default {
         if (!list) return json({ error: 'invalid' }, 400);
         return json(await store.saveHaccpPoints(list));
       }
+      if (path === '/api/admin/club' && request.method === 'GET') {
+        return json(await store.adminClub());
+      }
+      if (path === '/api/admin/club/settings' && request.method === 'POST') {
+        let body;
+        try { body = await request.json(); } catch { return json({ error: 'bad_json' }, 400); }
+        const s = validClubSettings(body);
+        if (!s) return json({ error: 'invalid' }, 400);
+        const res = await store.setClub(s);
+        return json(res, res.status || 200);
+      }
+      if (path === '/api/admin/club/draft' && request.method === 'POST') {
+        if (!env.ANTHROPIC_API_KEY) return json({ error: 'ai_off' }, 503);
+        let body = {};
+        try { body = await request.json(); } catch {}
+        const line = str(body.line, 300);
+        if (!line) return json({ error: 'invalid' }, 400);
+        try {
+          const [hr, en] = await Promise.all([draftOffer(env, line, 'Croatian'), draftOffer(env, line, 'English')]);
+          return json({ hr, en });
+        } catch (e) {
+          console.error('AI draft error', e?.status, e?.message);
+          return json({ error: 'ai_error' }, 502);
+        }
+      }
+      if (path === '/api/admin/club/campaign' && request.method === 'POST') {
+        let body = {};
+        try { body = await request.json(); } catch {}
+        const hr = str(body.hr, 320), en = str(body.en, 320);
+        if (!hr) return json({ error: 'invalid' }, 400);
+        const res = await store.clubCampaign({ hr, en });
+        ctx.waitUntil(store.clubFlush());
+        return json(res);
+      }
+      if (path === '/api/admin/club/test' && request.method === 'POST') {
+        const res = await store.clubTest();
+        return json(res, res.status || 200);
+      }
+      m = path.match(/^\/api\/admin\/club\/members\/(\d+)$/);
+      if (m && request.method === 'DELETE') return json(await store.clubDelete(+m[1]));
       if (path === '/api/admin/cards' && request.method === 'GET') {
         return json({ cards: await store.cards(), tiers: tiers(env) });
       }
@@ -1073,5 +1413,11 @@ export default {
     if (path === '/haccp') return html(HACCP_PAGE);
     if (path === '/admin') return html(ADMIN_PAGE);
     return new Response('Not found', { status: 404 });
+  },
+
+  // Every 15 minutes (wrangler.toml): club birthdays and reminders, the Monday summary, sending SMS
+  async scheduled(event, env, ctx) {
+    const store = env.ORDERS.get(env.ORDERS.idFromName('deveron'));
+    ctx.waitUntil(store.tick());
   },
 };

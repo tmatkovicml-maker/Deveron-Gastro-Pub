@@ -308,7 +308,7 @@ body.can-send .o-show{background:none;color:var(--gold);border:1px solid var(--g
 .order-msg.ok{background:rgba(102,187,106,.15);border:1px solid #66bb6a;color:#a5d6a7;}
 .order-msg.err{background:rgba(239,83,80,.12);border:1px solid var(--red);color:#ffab91;}
 .order-msg[hidden]{display:none;}
-.review-link[hidden]{display:none!important;}
+.review-link[hidden],.club-link[hidden]{display:none!important;}
 .review-ask{margin-top:.7rem;padding:.8rem;border:1px solid var(--gold);border-radius:10px;background:rgba(201,168,76,.1);text-align:center;color:var(--cream);font-size:.92rem;line-height:1.45;}
 .review-ask a{display:inline-block;margin-top:.5rem;padding:.55rem 1rem;border-radius:8px;background:var(--gold);color:var(--navy);font-weight:700;text-decoration:none;}
 .res-row{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;}
@@ -650,6 +650,10 @@ body.takeaway .o-show{display:none;}
       <a class="info-row review-link" hidden target="_blank" rel="noopener" style="text-decoration:none;">
         <span class="ir-icon">⭐</span>
         <div><div class="ir-label" data-i18n="review_us">Ocijenite nas na Googleu</div><div class="ir-val" style="color:var(--gold);">★★★★★ →</div></div>
+      </a>
+      <a class="info-row club-link" href="klub.html" hidden style="text-decoration:none;">
+        <span class="ir-icon">🎁</span>
+        <div><div class="ir-label">Deveron klub</div><div class="ir-val" style="color:var(--gold);">Poklon · Gift · Geschenk · Regalo →</div></div>
       </a>
       <a class="info-row" href="faq.html" style="text-decoration:none;">
         <span class="ir-icon">❓</span>
@@ -1598,6 +1602,7 @@ function refreshStatus(){
     setAI(!!d.ai);
     RES_ON=!!d.reservations;
     setReview(d.review||'');
+    document.querySelectorAll('.club-link').forEach(a=>{a.hidden=!d.club;});
     if(RES_ON&&location.hash==='#res'&&document.getElementById('app').style.display==='block'){showPage('res',false);resSetup();}
     if(TABLE&&d.table&&d.table!==TABLE_NAME){TABLE_NAME=d.table;try{sessionStorage.setItem('deveron-table-name',d.table);}catch(e){}showTable();updateOrderBar();}
     const sold=new Set(d.soldout||[]);

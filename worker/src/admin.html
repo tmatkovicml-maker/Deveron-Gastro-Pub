@@ -85,7 +85,7 @@ button.del{background:#fdecea;color:#b71c1c;border:none;padding:.35rem .6rem;bor
 <body>
 <header>
   <h1>DEVERON · ADMINISTRACIJA</h1>
-  <nav><button id="nav-o" class="on" onclick="tab('o')">Narudžbe</button><button id="nav-c" onclick="tab('c')">Loyalty kartice</button><button id="nav-r" onclick="tab('r')">Rezervacije</button><button id="nav-t" onclick="tab('t')">Tlocrt</button><button id="nav-h" onclick="tab('h')">HACCP</button><button onclick="logout()">Odjava</button></nav>
+  <nav><button id="nav-o" class="on" onclick="tab('o')">Narudžbe</button><button id="nav-c" onclick="tab('c')">Loyalty kartice</button><button id="nav-r" onclick="tab('r')">Rezervacije</button><button id="nav-t" onclick="tab('t')">Tlocrt</button><button id="nav-h" onclick="tab('h')">HACCP</button><button id="nav-k" onclick="tab('k')">Klub</button><button onclick="logout()">Odjava</button></nav>
 </header>
 
 <main>
@@ -195,6 +195,46 @@ button.del{background:#fdecea;color:#b71c1c;border:none;padding:.35rem .6rem;bor
     <p class="hint noprint">Osoblje upisuje na tabletu u kuhinji: <a href="/haccp" target="_blank">/haccp</a> (isti PIN kao kuhinjski ekran). Zapisi se ne mogu brisati ni mijenjati i čuvaju se 2 godine. Za inspekciju odaberite razdoblje i „Ispis / PDF”.</p>
   </section>
 
+  <section id="tab-k" hidden>
+    <div class="box">
+      <div class="tools">
+        <label style="font-weight:bold;display:flex;gap:.5rem;align-items:center"><input type="checkbox" id="k-on" onchange="clubOn(this)"/> Deveron klub uključen</label>
+        <span class="sep"></span><span id="k-sms"></span>
+        <span class="right"><a href="https://deveronpub.com/klub.html" target="_blank">deveronpub.com/klub.html</a></span>
+      </div>
+      <p class="hint" style="margin-top:.6rem">Gost skenira QR kod ili otvori stranicu, upiše ime, broj i rođendan uz pristanak i odmah dobije SMS s kodom. Konobar kod provjeri i iskoristi na tabletu (🎁 Kod). SMS-ovi idu od 09:00 do 20:30.</p>
+    </div>
+    <div class="box stats" id="k-stats"></div>
+    <div class="box">
+      <h3 style="margin-bottom:.6rem">🎁 Pokloni</h3>
+      <table><thead><tr><th>Kada</th><th>Poklon (hrvatski)</th><th>Poklon (engleski)</th></tr></thead><tbody id="k-gifts"></tbody></table>
+      <p class="hint" style="margin-top:.5rem">Prazno = taj se kod ne šalje. Za dobrodošlicu poklon je obavezan.</p>
+      <div class="tools" style="margin-top:.8rem">
+        <label>Vlasnik (tjedni sažetak ponedjeljkom i probni SMS): <input id="k-owner" placeholder="091 234 5678" style="width:11rem"/></label>
+        <button onclick="clubSave()" style="background:var(--navy);color:#fff">Spremi</button>
+        <button onclick="clubTest(this)">📱 Probni SMS vlasniku</button>
+        <span id="k-saved"></span>
+      </div>
+    </div>
+    <div class="box">
+      <h3 style="margin-bottom:.6rem">📣 Ponuda za mirne dane</h3>
+      <div class="tools"><input id="k-line" placeholder="npr. ponedjeljak navečer 20 % na sve pizze" style="flex:1;min-width:16rem"/><button onclick="clubDraft(this)">✨ Claude složi poruku</button></div>
+      <div class="two" style="margin-top:.8rem">
+        <label>Hrvatski <small id="k-hr-n"></small><textarea id="k-hr" rows="4" maxlength="320" oninput="clubCount()" style="width:100%;padding:.5rem;border:1px solid #ccc;border-radius:8px"></textarea></label>
+        <label>Engleski (strani gosti) <small id="k-en-n"></small><textarea id="k-en" rows="4" maxlength="320" oninput="clubCount()" style="width:100%;padding:.5rem;border:1px solid #ccc;border-radius:8px"></textarea></label>
+      </div>
+      <div class="tools" style="margin-top:.6rem"><button id="k-send" onclick="clubSend(this)" style="background:var(--green);color:#fff">Pošalji svim članovima</button><span class="hint">Svakoj poruci dodaje se poveznica za odjavu.</span></div>
+    </div>
+    <div class="box wrap"><h3 style="margin-bottom:.6rem">👥 Članovi</h3><table>
+      <thead><tr><th>Ime</th><th>Broj</th><th>Rođendan</th><th>Jezik</th><th>Učlanjen</th><th>Zadnji dolazak</th><th class="num">Dolasci</th><th>Preporučio</th><th></th></tr></thead>
+      <tbody id="k-rows"></tbody>
+    </table></div>
+    <div class="box wrap"><h3 style="margin-bottom:.6rem">✉️ Poslane poruke</h3><table>
+      <thead><tr><th>Vrijeme</th><th>Vrsta</th><th>Broj</th><th>Stanje</th><th>Poruka</th></tr></thead>
+      <tbody id="k-msgs"></tbody>
+    </table></div>
+  </section>
+
   <section id="tab-c" hidden>
     <div class="box stats" id="c-stats"></div>
     <div class="box wrap"><table>
@@ -248,13 +288,112 @@ function login(){
 function logout(){ sessionStorage.removeItem('deveron-admin'); location.reload(); }
 
 function tab(t){
-  ['o', 'c', 'r', 't', 'h'].forEach(function(x){
+  ['o', 'c', 'r', 't', 'h', 'k'].forEach(function(x){
     document.getElementById('tab-' + x).hidden = t !== x; document.getElementById('nav-' + x).className = t === x ? 'on' : '';
   });
   if (t === 'c') loadCards();
   if (t === 't') loadTables();
   if (t === 'r') resPeriod(0, document.querySelector('[data-rp="0"]'));
   if (t === 'h') haccpPeriod('today', document.querySelector('[data-hp=today]'));
+  if (t === 'k') loadClub();
+}
+
+// ---- Deveron klub ----
+var KD = null;
+var K_KINDS = [['welcome', 'Dobrodošlica – odmah nakon učlanjenja, vrijedi 14 dana'], ['birthday', 'Rođendan – tjedan prije, vrijedi 14 dana'],
+  ['back', 'Povratak – 30 dana bez dolaska, vrijedi 14 dana'], ['friend', 'Preporuka – kad pozvani prijatelj prvi put dođe, vrijedi 30 dana']];
+var K_KIND = {welcome: 'dobrodošlica', birthday: 'rođendan', back: 'povratak', friend: 'preporuka', offer: 'ponuda', summary: 'tjedni sažetak', test: 'proba'};
+var K_ST = {queued: ['Čeka', 'st-open'], sending: ['Šalje se', 'st-open'], sent: ['Poslano', 'st-ok'], failed: ['Nije poslano', 'st-no']};
+function kpost(path, body){
+  return fetch(path, {method: 'POST', headers: {'X-Admin-Pin': PIN, 'Content-Type': 'application/json'}, body: JSON.stringify(body || {})})
+    .then(function(r){ return r.json().then(function(d){ if (!r.ok) throw d.error || 'net'; return d; }); });
+}
+function loadClub(){ api('/api/admin/club').then(drawClub).catch(function(){ document.getElementById('k-stats').textContent = 'Nema veze s poslužiteljem'; }); }
+function drawClub(d){
+  KD = d;
+  document.getElementById('k-on').checked = d.on;
+  document.getElementById('k-sms').innerHTML = d.sms ? '<span style="color:var(--green)">✓ SMS povezan</span>'
+    : '<span style="color:#b71c1c">✗ SMS nije povezan – u Cloudflareu dodajte SMS_USER i SMS_PASS iz aplikacije SMS Gateway</span>';
+  var st = d.stats;
+  document.getElementById('k-stats').innerHTML = [['Članova', st.members], ['Novih u 7 dana', st.new7], ['Iskorištenih kodova (30 dana)', st.used30],
+    ['Važećih kodova', st.open], ['SMS na čekanju', st.queued], ['Neposlanih SMS (7 dana)', st.failed7]]
+    .map(function(x){ return '<div class="stat"><b>' + x[1] + '</b><span>' + x[0] + '</span></div>'; }).join('');
+  if (!document.getElementById('k-gifts').dataset.dirty) {
+    document.getElementById('k-gifts').innerHTML = K_KINDS.map(function(k){
+      var g = d.gifts[k[0]] || {};
+      return '<tr><td>' + k[1] + '</td><td><input data-k="' + k[0] + '" data-l="hr" value="' + esc(g.hr || '') + '" placeholder="npr. besplatno predjelo" style="width:100%"/></td>' +
+        '<td><input data-k="' + k[0] + '" data-l="en" value="' + esc(g.en || '') + '" placeholder="e.g. a free starter" style="width:100%"/></td></tr>';
+    }).join('');
+    document.getElementById('k-owner').value = d.owner || '';
+  }
+  document.getElementById('k-rows').innerHTML = d.members.map(function(m){
+    var b = m.bday ? m.bday.slice(3) + '.' + m.bday.slice(0, 2) + '.' : '–';
+    return '<tr><td>' + esc(m.name) + '</td><td>' + esc(m.phone) + '</td><td>' + b + '</td><td>' + esc(m.lang || '') + '</td><td>' + day(m.created) +
+      '</td><td>' + day(m.last_visit) + '</td><td class="num">' + m.visits + '</td><td>' + esc(m.ref_name || '') +
+      '</td><td><button onclick="clubDel(' + m.id + ', this)" title="Obriši člana">🗑</button></td></tr>';
+  }).join('') || '<tr><td colspan="9" class="hint">Još nema članova.</td></tr>';
+  document.getElementById('k-msgs').innerHTML = d.msgs.map(function(x){
+    var s = K_ST[x.status] || [x.status, ''];
+    return '<tr><td>' + dt(x.created) + '</td><td>' + (K_KIND[x.kind] || x.kind) + '</td><td>' + esc(x.phone) + '</td><td><span class="' + s[1] + '">' + s[0] + '</span>' +
+      (x.error ? '<br><small style="color:#b71c1c">' + esc(x.error) + '</small>' : '') + '</td><td style="white-space:pre-wrap;max-width:32rem">' + esc(x.text) + '</td></tr>';
+  }).join('') || '<tr><td colspan="5" class="hint">Još nema poruka.</td></tr>';
+  document.getElementById('k-send').textContent = 'Pošalji svim članovima (' + d.stats.members + ')';
+}
+document.addEventListener('input', function(e){ if (e.target.closest && e.target.closest('#k-gifts, #k-owner')) document.getElementById('k-gifts').dataset.dirty = '1'; });
+function clubGifts(){
+  var g = {};
+  document.querySelectorAll('#k-gifts input').forEach(function(i){ g[i.dataset.k] = g[i.dataset.k] || {}; g[i.dataset.k][i.dataset.l] = i.value.trim(); });
+  return g;
+}
+function clubSave(){
+  var out = document.getElementById('k-saved');
+  kpost('/api/admin/club/settings', {gifts: clubGifts(), owner: document.getElementById('k-owner').value.trim()}).then(function(d){
+    delete document.getElementById('k-gifts').dataset.dirty; drawClub(d); out.textContent = '✓ Spremljeno';
+    setTimeout(function(){ out.textContent = ''; }, 2500);
+  }).catch(function(e){ out.textContent = e === 'invalid' ? '✗ Broj vlasnika nije ispravan' : '✗ Nije spremljeno'; });
+}
+function clubOn(cb){
+  kpost('/api/admin/club/settings', {gifts: clubGifts(), owner: document.getElementById('k-owner').value.trim(), on: cb.checked}).then(function(d){
+    delete document.getElementById('k-gifts').dataset.dirty; drawClub(d);
+  }).catch(function(e){
+    cb.checked = !cb.checked;
+    alert(e === 'gift_needed' ? 'Prvo upišite poklon za dobrodošlicu (hrvatski) i spremite.' : 'Nije spremljeno.');
+  });
+}
+function clubTest(btn){
+  btn.disabled = true;
+  kpost('/api/admin/club/test').then(function(d){
+    alert(d.state === 'sent' ? '✓ Poslano. Provjerite mobitel vlasnika.' : '✗ Nije poslano: ' + (d.error || d.state));
+  }).catch(function(e){
+    alert(e === 'no_owner' ? 'Upišite i spremite broj vlasnika.' : e === 'no_sms' ? 'SMS nije povezan (SMS_USER i SMS_PASS u Cloudflareu).' : 'Nije uspjelo.');
+  }).then(function(){ btn.disabled = false; loadClub(); });
+}
+function clubCount(){
+  ['hr', 'en'].forEach(function(l){ document.getElementById('k-' + l + '-n').textContent = '(' + document.getElementById('k-' + l).value.length + '/320)'; });
+}
+function clubDraft(btn){
+  var line = document.getElementById('k-line').value.trim();
+  if (!line) { document.getElementById('k-line').focus(); return; }
+  btn.disabled = true; btn.textContent = '✨ Claude piše…';
+  kpost('/api/admin/club/draft', {line: line}).then(function(d){
+    document.getElementById('k-hr').value = d.hr || ''; document.getElementById('k-en').value = d.en || ''; clubCount();
+  }).catch(function(e){ alert(e === 'ai_off' ? 'AI nije povezan (ANTHROPIC_API_KEY). Napišite poruku sami.' : 'Claude trenutno ne odgovara. Napišite poruku sami.'); })
+    .then(function(){ btn.disabled = false; btn.textContent = '✨ Claude složi poruku'; });
+}
+function clubSend(btn){
+  var hr = document.getElementById('k-hr').value.trim(), en = document.getElementById('k-en').value.trim();
+  if (!hr) { alert('Upišite poruku na hrvatskom.'); return; }
+  if (!confirm('Poslati ovu ponudu svim članovima (' + (KD ? KD.stats.members : '?') + ')?')) return;
+  btn.disabled = true;
+  kpost('/api/admin/club/campaign', {hr: hr, en: en}).then(function(d){
+    alert('✓ ' + d.queued + ' poruka čeka slanje. Šalju se od 09:00 do 20:30, oko 40 svakih 15 minuta.');
+    document.getElementById('k-hr').value = ''; document.getElementById('k-en').value = ''; clubCount(); loadClub();
+  }).catch(function(){ alert('Nije uspjelo.'); }).then(function(){ btn.disabled = false; });
+}
+function clubDel(id, btn){
+  if (!confirm('Obrisati člana i njegove kodove?')) return;
+  btn.disabled = true;
+  fetch('/api/admin/club/members/' + id, {method: 'DELETE', headers: {'X-Admin-Pin': PIN}}).then(loadClub);
 }
 
 // ---- HACCP ----
