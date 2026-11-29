@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Deveron klub · Deveron Gastro Pub, Mali Lošinj</title>
+<meta name="description" content="Učlanite se u Deveron klub: poklon za sljedeći dolazak, iznenađenje za rođendan i ponude samo za članove. Join the Deveron club: a gift on your next visit and a birthday treat."/>
+<link rel="canonical" href="https://deveronpub.com/klub.html"/>
+<link rel="icon" type="image/png" href="favicon.png"/>
+<meta name="theme-color" content="#0a1628"/>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=Lato:wght@400;700&display=swap" rel="stylesheet"/>
+<style>
+:root{--navy:#0a1628;--navy2:#112240;--gold:#c9a84c;--gold2:#e8c97a;--cream:#f5f0e8;--dim:#c0bbb3;--red:#ef9a9a;--green:#a5d6a7;}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:linear-gradient(160deg,#07101f,#0d1f3c 50%,#060e1a);color:var(--cream);font-family:Lato,Arial,sans-serif;min-height:100vh;font-size:17px;line-height:1.5;}
+main{max-width:520px;margin:0 auto;padding:1.4rem 16px 3rem;}
+.top{display:flex;justify-content:space-between;align-items:center;gap:.6rem;}
+.top a{color:var(--dim);text-decoration:none;font-size:.9rem;}
+.langs{display:flex;gap:.3rem;}
+.langs button{background:none;border:1px solid rgba(201,168,76,.4);color:var(--dim);border-radius:6px;padding:.3rem .55rem;font-size:.85rem;cursor:pointer;}
+.langs button.on{border-color:var(--gold);color:var(--gold);background:rgba(201,168,76,.12);}
+.logo{display:block;margin:1.6rem auto .4rem;width:110px;filter:invert(1) sepia(1) saturate(2) hue-rotate(5deg) brightness(1.1);}
+h1{font-family:Cinzel,serif;color:var(--gold);text-align:center;font-size:1.9rem;letter-spacing:.08em;font-weight:600;}
+.lede{text-align:center;color:var(--dim);margin:.4rem 0 1.2rem;}
+.perks{list-style:none;display:grid;gap:.5rem;margin:0 0 1.4rem;}
+.perks li{background:rgba(255,255,255,.04);border:1px solid rgba(201,168,76,.25);border-radius:10px;padding:.7rem .9rem;}
+.perks b{color:var(--gold2);}
+.invite{background:rgba(201,168,76,.15);border:1px solid var(--gold);border-radius:10px;padding:.7rem .9rem;margin-bottom:1rem;text-align:center;}
+form{display:grid;gap:.9rem;}
+label{display:grid;gap:.3rem;font-size:.95rem;color:var(--cream);}
+input,select{width:100%;padding:.75rem .8rem;border-radius:10px;border:1px solid rgba(201,168,76,.45);background:#0b1a30;color:var(--cream);font-size:1rem;font-family:inherit;}
+.bday{display:grid;grid-template-columns:1fr 1.6fr;gap:.5rem;}
+small{color:var(--dim);font-size:.82rem;}
+.consent{display:flex;gap:.6rem;align-items:flex-start;font-size:.9rem;color:var(--dim);}
+.consent input{width:1.3rem;height:1.3rem;flex-shrink:0;margin-top:.15rem;accent-color:var(--gold);}
+.consent a{color:var(--gold);}
+button.go{background:var(--gold);color:var(--navy);border:none;border-radius:12px;padding:.95rem;font-size:1.1rem;font-weight:700;cursor:pointer;font-family:inherit;}
+button.go:disabled{opacity:.6;}
+.msg{border-radius:10px;padding:.9rem 1rem;text-align:center;}
+.msg.ok{background:rgba(165,214,167,.12);border:1px solid var(--green);color:var(--green);}
+.msg.bad{background:rgba(239,154,154,.1);border:1px solid var(--red);color:var(--red);}
+.foot{margin-top:2rem;text-align:center;color:var(--dim);font-size:.85rem;}
+.foot a{color:var(--gold);}
+[hidden]{display:none!important;}
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><a href="/" data-t="back">← deveronpub.com</a><div class="langs" id="langs"></div></div>
+  <img class="logo" src="logo.png" alt="Deveron"/>
+  <h1 data-t="title">Deveron klub</h1>
+
+  <div id="join">
+    <p class="lede" data-t="lede">Za naše stalne goste – besplatno, samo uz vaš broj mobitela.</p>
+    <ul class="perks">
+      <li>🎁 <b data-t="p1a">Poklon za sljedeći dolazak:</b> <span id="gift"></span> <span data-t="p1b">– kod stiže SMS-om</span></li>
+      <li>🎂 <b data-t="p2a">Za rođendan</b> <span data-t="p2b">– iznenađenje za vas i vaš stol</span></li>
+      <li>👫 <b data-t="p3a">Dovedite prijatelja</b> <span data-t="p3b">– oboje dobivate poklon</span></li>
+      <li>📣 <b data-t="p4a">Ponude samo za članove</b> <span data-t="p4b">– rijetko, nikad spam</span></li>
+    </ul>
+    <div class="invite" id="invite" hidden data-t="invited">👫 Pozvao vas je prijatelj – kad dođete, poklon dobivate i vi i on.</div>
+    <form id="form" onsubmit="join(event)">
+      <label><span data-t="name">Ime</span><input id="name" autocomplete="given-name" maxlength="60" required/></label>
+      <label><span data-t="phone">Broj mobitela</span><input id="phone" type="tel" autocomplete="tel" maxlength="20" placeholder="+385 91 234 5678" required/>
+        <small data-t="phone_hint">Na ovaj broj stiže kod. Strani broj upišite s pozivnim brojem (npr. +49).</small></label>
+      <label><span data-t="bday">Rođendan (nije obavezno)</span>
+        <div class="bday"><select id="bd"></select><select id="bm"></select></div></label>
+      <label class="consent"><input type="checkbox" id="consent" required/><span><span data-t="consent">Pristajem da mi Deveron šalje SMS poruke s kodovima za poklone i povremenim ponudama. Odjava je u svakoj poruci.</span> <a href="privacy.html#klub" target="_blank" data-t="privacy">Pravila privatnosti</a></span></label>
+      <button class="go" id="go" data-t="submit">Učlani me</button>
+      <div class="msg" id="msg" hidden></div>
+    </form>
+  </div>
+
+  <div id="soon" hidden><p class="lede" data-t="soon">Deveron klub uskoro kreće. Navratite ponovno!</p></div>
+
+  <div id="out" hidden>
+    <p class="lede" data-t="out_q">Želite li se odjaviti iz Deveron kluba? Vaši podaci i kodovi bit će obrisani.</p>
+    <button class="go" style="width:100%" id="out-btn" onclick="leave()" data-t="out_btn">Odjavi me</button>
+    <div class="msg" id="out-msg" hidden style="margin-top:1rem"></div>
+  </div>
+
+  <p class="foot">Deveron Gastro Pub · Ulica Vladimira Gortana 32, Mali Lošinj · <a href="tel:+38551231234">051 231 234</a></p>
+</main>
+<script>
+// Same Worker as ORDER_API in index.html
+var API = 'https://deveron-gastro-pub.t-matkovicml.workers.dev';
+var P = new URLSearchParams(location.search), REF = (P.get('r') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6), OUT = (P.get('o') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+var GIFT = null;
+var T = {
+  HR: {back: '← deveronpub.com', title: 'Deveron klub', lede: 'Za naše stalne goste – besplatno, samo uz vaš broj mobitela.',
+    p1a: 'Poklon za sljedeći dolazak:', p1b: '– kod stiže SMS-om', p2a: 'Za rođendan', p2b: '– iznenađenje za vas i vaš stol',
+    p3a: 'Dovedite prijatelja', p3b: '– oboje dobivate poklon', p4a: 'Ponude samo za članove', p4b: '– rijetko, nikad spam',
+    invited: '👫 Pozvao vas je prijatelj – kad dođete, poklon dobivate i vi i on.', name: 'Ime', phone: 'Broj mobitela',
+    phone_hint: 'Na ovaj broj stiže kod. Strani broj upišite s pozivnim brojem (npr. +49).', bday: 'Rođendan (nije obavezno)',
+    day: 'Dan', month: 'Mjesec', months: ['siječanj', 'veljača', 'ožujak', 'travanj', 'svibanj', 'lipanj', 'srpanj', 'kolovoz', 'rujan', 'listopad', 'studeni', 'prosinac'],
+    consent: 'Pristajem da mi Deveron šalje SMS poruke s kodovima za poklone i povremenim ponudama. Odjava je u svakoj poruci.',
+    privacy: 'Pravila privatnosti', submit: 'Učlani me', sending: 'Šaljem…',
+    ok: '✓ Dobrodošli u Deveron klub! Kod za poklon stiže SMS-om (poruke šaljemo od 9 do 20:30 h). Pokažite ga konobaru pri sljedećem dolasku.',
+    already: 'Ovaj broj je već član Deveron kluba. Kodove šaljemo SMS-om.', invalid: 'Provjerite ime i broj mobitela.',
+    too_many: 'Previše pokušaja. Pokušajte malo kasnije.', paused: 'Deveron klub trenutno ne prima nove članove.', net: 'Nema veze. Pokušajte ponovno.',
+    soon: 'Deveron klub uskoro kreće. Navratite ponovno!', out_q: 'Želite li se odjaviti iz Deveron kluba? Vaši podaci i kodovi bit će obrisani.',
+    out_btn: 'Odjavi me', out_ok: '✓ Odjavljeni ste. Vaši podaci su obrisani i više vam ne šaljemo poruke.'},
+  EN: {back: '← deveronpub.com', title: 'Deveron club', lede: 'For our regulars – free, just with your mobile number.',
+    p1a: 'A gift on your next visit:', p1b: '– your code comes by SMS', p2a: 'On your birthday', p2b: '– a treat for you and your table',
+    p3a: 'Bring a friend', p3b: '– you both get a gift', p4a: 'Members-only offers', p4b: '– rarely, never spam',
+    invited: '👫 A friend invited you – when you visit, you both get a gift.', name: 'Name', phone: 'Mobile number',
+    phone_hint: 'Your code is sent to this number. Include your country code (e.g. +44).', bday: 'Birthday (optional)',
+    day: 'Day', month: 'Month', months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+    consent: 'I agree that Deveron may send me SMS messages with gift codes and occasional offers. Every message has an unsubscribe link.',
+    privacy: 'Privacy policy', submit: 'Join', sending: 'Sending…',
+    ok: '✓ Welcome to the Deveron club! Your gift code comes by SMS (we send messages between 9:00 and 20:30). Show it to your waiter on your next visit.',
+    already: 'This number is already a member. We send codes by SMS.', invalid: 'Please check your name and mobile number.',
+    too_many: 'Too many attempts. Please try again later.', paused: 'The Deveron club is not taking new members right now.', net: 'No connection. Please try again.',
+    soon: 'The Deveron club starts soon. Come back again!', out_q: 'Unsubscribe from the Deveron club? Your details and codes will be deleted.',
+    out_btn: 'Unsubscribe', out_ok: '✓ You are unsubscribed. Your details are deleted and we will not message you again.'},
+  DE: {back: '← deveronpub.com', title: 'Deveron Club', lede: 'Für unsere Stammgäste – kostenlos, nur mit Ihrer Handynummer.',
+    p1a: 'Ein Geschenk beim nächsten Besuch:', p1b: '– der Code kommt per SMS', p2a: 'Zum Geburtstag', p2b: '– eine Überraschung für Sie und Ihren Tisch',
+    p3a: 'Bringen Sie Freunde mit', p3b: '– Sie beide erhalten ein Geschenk', p4a: 'Angebote nur für Mitglieder', p4b: '– selten, nie Spam',
+    invited: '👫 Ein Freund hat Sie eingeladen – bei Ihrem Besuch erhalten Sie beide ein Geschenk.', name: 'Vorname', phone: 'Handynummer',
+    phone_hint: 'Der Code wird an diese Nummer gesendet. Bitte mit Ländervorwahl (z. B. +49).', bday: 'Geburtstag (optional)',
+    day: 'Tag', month: 'Monat', months: ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'],
+    consent: 'Ich bin einverstanden, dass Deveron mir SMS mit Geschenkcodes und gelegentlichen Angeboten sendet. Abmeldung in jeder Nachricht.',
+    privacy: 'Datenschutz', submit: 'Mitglied werden', sending: 'Wird gesendet…',
+    ok: '✓ Willkommen im Deveron Club! Ihr Geschenkcode kommt per SMS (wir senden zwischen 9 und 20:30 Uhr). Zeigen Sie ihn beim nächsten Besuch dem Kellner.',
+    already: 'Diese Nummer ist bereits Mitglied. Codes senden wir per SMS.', invalid: 'Bitte prüfen Sie Namen und Handynummer.',
+    too_many: 'Zu viele Versuche. Bitte später erneut versuchen.', paused: 'Der Deveron Club nimmt derzeit keine neuen Mitglieder auf.', net: 'Keine Verbindung. Bitte erneut versuchen.',
+    soon: 'Der Deveron Club startet bald. Schauen Sie wieder vorbei!', out_q: 'Vom Deveron Club abmelden? Ihre Daten und Codes werden gelöscht.',
+    out_btn: 'Abmelden', out_ok: '✓ Sie sind abgemeldet. Ihre Daten sind gelöscht, wir senden Ihnen keine Nachrichten mehr.'},
+  IT: {back: '← deveronpub.com', title: 'Deveron club', lede: 'Per i nostri clienti abituali – gratis, basta il vostro numero di cellulare.',
+    p1a: 'Un regalo alla prossima visita:', p1b: '– il codice arriva via SMS', p2a: 'Per il compleanno', p2b: '– una sorpresa per voi e il vostro tavolo',
+    p3a: 'Portate un amico', p3b: '– un regalo per entrambi', p4a: 'Offerte solo per i soci', p4b: '– raramente, mai spam',
+    invited: '👫 Vi ha invitato un amico – quando venite, il regalo è per entrambi.', name: 'Nome', phone: 'Numero di cellulare',
+    phone_hint: 'Il codice arriva a questo numero. Inserite il prefisso internazionale (es. +39).', bday: 'Compleanno (facoltativo)',
+    day: 'Giorno', month: 'Mese', months: ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'],
+    consent: 'Accetto che Deveron mi invii SMS con codici regalo e offerte occasionali. In ogni messaggio c\'è il link per cancellarsi.',
+    privacy: 'Privacy', submit: 'Iscrivimi', sending: 'Invio…',
+    ok: '✓ Benvenuti nel Deveron club! Il codice regalo arriva via SMS (inviamo dalle 9 alle 20:30). Mostratelo al cameriere alla prossima visita.',
+    already: 'Questo numero è già socio. I codici arrivano via SMS.', invalid: 'Controllate nome e numero di cellulare.',
+    too_many: 'Troppi tentativi. Riprovate più tardi.', paused: 'Il Deveron club al momento non accetta nuovi soci.', net: 'Nessuna connessione. Riprovate.',
+    soon: 'Il Deveron club parte presto. Tornate a trovarci!', out_q: 'Cancellarsi dal Deveron club? I vostri dati e codici saranno eliminati.',
+    out_btn: 'Cancellami', out_ok: '✓ Cancellazione avvenuta. I vostri dati sono stati eliminati e non riceverete altri messaggi.'}
+};
+var L = (function(){
+  try { var s = localStorage.getItem('deveron-klub-lang'); if (T[s]) return s; } catch (e) {}
+  var n = (navigator.language || 'hr').slice(0, 2).toUpperCase();
+  return T[n] ? n : n === 'BS' || n === 'SR' || n === 'SL' ? 'HR' : 'EN';
+})();
+function t(k){ return T[L][k] || T.EN[k]; }
+function setLang(l){
+  L = l; try { localStorage.setItem('deveron-klub-lang', l); } catch (e) {}
+  document.documentElement.lang = l.toLowerCase();
+  document.querySelectorAll('[data-t]').forEach(function(e){ e.textContent = t(e.dataset.t); });
+  document.getElementById('langs').innerHTML = Object.keys(T).map(function(x){
+    return '<button type="button" class="' + (x === L ? 'on' : '') + '" onclick="setLang(\'' + x + '\')">' + x + '</button>'; }).join('');
+  var d = document.getElementById('bd'), m = document.getElementById('bm'), dv = d.value, mv = m.value;
+  d.innerHTML = '<option value="">' + t('day') + '</option>' + Array.from({length: 31}, function(_, i){ return '<option>' + String(i + 1).padStart(2, '0') + '</option>'; }).join('');
+  m.innerHTML = '<option value="">' + t('month') + '</option>' + t('months').map(function(n, i){ return '<option value="' + String(i + 1).padStart(2, '0') + '">' + n + '</option>'; }).join('');
+  d.value = dv; m.value = mv;
+  showGift();
+}
+function showGift(){ document.getElementById('gift').textContent = GIFT ? (L === 'HR' ? GIFT.hr : (GIFT.en || GIFT.hr)) : ''; }
+function msg(id, text, ok){ var e = document.getElementById(id); e.hidden = false; e.className = 'msg ' + (ok ? 'ok' : 'bad'); e.textContent = text; }
+
+function join(ev){
+  ev.preventDefault();
+  var d = document.getElementById('bd').value, m = document.getElementById('bm').value, btn = document.getElementById('go');
+  btn.disabled = true; btn.textContent = t('sending');
+  fetch(API + '/api/club/join', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
+    name: document.getElementById('name').value, phone: document.getElementById('phone').value,
+    bday: d && m ? m + '-' + d : '', consent: document.getElementById('consent').checked, lang: L, ref: REF})})
+    .then(function(r){ return r.json(); }).then(function(r){
+      if (r.ok) {
+        msg('msg', t(r.already ? 'already' : 'ok'), true);
+        document.querySelectorAll('#form label, #go').forEach(function(e){ e.hidden = true; });
+      } else msg('msg', t(r.error) || t('invalid'), false);
+    }).catch(function(){ msg('msg', t('net'), false); })
+    .then(function(){ btn.disabled = false; btn.textContent = t('submit'); });
+}
+function leave(){
+  var b = document.getElementById('out-btn'); b.disabled = true;
+  fetch(API + '/api/club/out', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({t: OUT})})
+    .then(function(r){ return r.json(); }).then(function(){ b.hidden = true; msg('out-msg', t('out_ok'), true); })
+    .catch(function(){ b.disabled = false; msg('out-msg', t('net'), false); });
+}
+
+setLang(L);
+if (OUT) { document.getElementById('join').hidden = true; document.getElementById('out').hidden = false; }
+else {
+  if (REF) document.getElementById('invite').hidden = false;
+  fetch(API + '/api/status').then(function(r){ return r.json(); }).then(function(s){
+    if (!s.club) { document.getElementById('join').hidden = true; document.getElementById('soon').hidden = false; }
+    GIFT = s.club_gift; showGift();
+  }).catch(function(){});
+}
+</script>
+</body>
+</html>

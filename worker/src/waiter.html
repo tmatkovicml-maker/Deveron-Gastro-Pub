@@ -90,6 +90,12 @@ header h1{font-size:1.2rem;letter-spacing:.12em;}
 .form label{display:flex;flex-direction:column;font-size:.85rem;color:#555;gap:.2rem;}
 .form input,.form select{padding:.6rem;border:1px solid #ccc;border-radius:8px;font-size:1rem;}
 .plan-legend{margin-top:.6rem;color:#555;font-size:.9rem;display:flex;gap:1rem;flex-wrap:wrap;}
+#gift-btn{background:var(--gold);color:var(--navy);border:none;border-radius:8px;padding:.45rem .8rem;font-weight:bold;font-size:.95rem;cursor:pointer;}
+.gift-in{width:100%;font-size:2rem;text-align:center;letter-spacing:.15em;padding:.6rem;border:2px solid #ccc;border-radius:10px;text-transform:uppercase;margin-top:1rem;}
+.gift-res{margin-top:1rem;padding:1rem;border-radius:10px;font-size:1.1rem;line-height:1.5;}
+.gift-ok{background:#e8f5e9;color:#1b5e20;}
+.gift-bad{background:#fdecea;color:#b71c1c;}
+.b-yes{background:var(--green,#1b7f3b);color:#fff;}
 #so-btn{background:#fff;color:#b71c1c;border:none;border-radius:8px;padding:.45rem .8rem;font-weight:bold;font-size:.95rem;cursor:pointer;}
 .card.call{border-top-color:#d32f2f;background:#fff5f5;}
 .card.ready{border-top-color:#1b7f3b;background:#f1faf3;}
@@ -113,7 +119,7 @@ header h1{font-size:1.2rem;letter-spacing:.12em;}
 </style>
 </head>
 <body>
-<header><h1>DEVERON · NARUDŽBE</h1><div class="hdr-r"><div class="view"><button id="v-orders" class="on" onclick="setView('orders')">☰ Narudžbe</button><button id="v-plan" onclick="setView('plan')">🗺 Tlocrt</button><button id="v-res" onclick="setView('res')">📅 Rezervacije</button></div><button id="so-btn" onclick="openSoldout()">🚫 Rasprodano</button><div id="status">…</div></div></header>
+<header><h1>DEVERON · NARUDŽBE</h1><div class="hdr-r"><div class="view"><button id="v-orders" class="on" onclick="setView('orders')">☰ Narudžbe</button><button id="v-plan" onclick="setView('plan')">🗺 Tlocrt</button><button id="v-res" onclick="setView('res')">📅 Rezervacije</button></div><button id="gift-btn" onclick="openGift()">🎁 Kod</button><button id="so-btn" onclick="openSoldout()">🚫 Rasprodano</button><div id="status">…</div></div></header>
 <div class="sheet" id="so-sheet" hidden onclick="if(event.target===this)closeSoldout()">
   <div class="sheet-box">
     <div class="sheet-head"><h2>🚫 RASPRODANO DANAS</h2><button onclick="closeSoldout()" aria-label="Zatvori">✕</button></div>
@@ -121,6 +127,17 @@ header h1{font-size:1.2rem;letter-spacing:.12em;}
       <input id="so-q" placeholder="Traži jelo ili piće…" oninput="drawSoldout()"/>
       <div id="so-list">Učitavanje…</div>
       <p style="color:#777;margin-top:1rem;font-size:.9rem">Rasprodano se gostima odmah prikazuje kao „Trenutno nije dostupno” i ne može se naručiti. Sutra se samo vraća.</p>
+    </div>
+  </div>
+</div>
+<div class="sheet" id="gift-sheet" hidden onclick="if(event.target===this)closeGift()">
+  <div class="sheet-box">
+    <div class="sheet-head"><h2>🎁 DEVERON KLUB · KOD</h2><button onclick="closeGift()" aria-label="Zatvori">✕</button></div>
+    <div class="sheet-body">
+      <input id="gift-in" class="gift-in" placeholder="DK-XXXX" maxlength="7" autocomplete="off" autocapitalize="characters" oninput="giftTyped()"/>
+      <div class="btns"><button class="b-call" onclick="checkGift()">Provjeri kod</button></div>
+      <div id="gift-res"></div>
+      <p style="color:#777;margin-top:1rem;font-size:.9rem">Gost pokazuje kod iz SMS-a. Poklon dajte tek nakon „✓ Iskoristi”; svaki kod vrijedi jednom.</p>
     </div>
   </div>
 </div>
@@ -336,6 +353,40 @@ function openSoldout(){
     .catch(function(){ document.getElementById('so-list').textContent = 'Meni se ne može učitati — provjerite internet.'; });
 }
 function closeSoldout(){ document.getElementById('so-sheet').hidden = true; }
+
+// ---- Deveron klub: the guest shows a gift code from the SMS ----
+var GIFT_KIND = {welcome: 'Dobrodošlica', birthday: 'Rođendan', back: 'Povratak', friend: 'Preporuka prijatelja'};
+function openGift(){
+  var i = document.getElementById('gift-in'); i.value = ''; document.getElementById('gift-res').innerHTML = '';
+  document.getElementById('gift-sheet').hidden = false; i.focus();
+}
+function closeGift(){ document.getElementById('gift-sheet').hidden = true; }
+function giftTyped(){
+  var i = document.getElementById('gift-in'), v = i.value.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^DK/, '').slice(0, 4);
+  i.value = v ? 'DK-' + v : ''; document.getElementById('gift-res').innerHTML = '';
+  if (v.length === 4) checkGift();
+}
+function giftBox(d, extra){
+  var cls = d.valid ? 'gift-ok' : 'gift-bad';
+  var why = d.used ? '✗ Već iskorišten ' + new Date(d.used).toLocaleDateString('hr-HR') : d.valid ? '✓ Vrijedi do ' + new Date(d.expires).toLocaleDateString('hr-HR') : '✗ Istekao ' + new Date(d.expires).toLocaleDateString('hr-HR');
+  return '<div class="gift-res ' + cls + '"><b style="font-size:1.4rem">' + esc(d.gift) + '</b><br>' + esc(d.name) + ' · ' + (GIFT_KIND[d.kind] || '') + '<br>' + why + '</div>' + (extra || '');
+}
+function checkGift(){
+  var code = document.getElementById('gift-in').value, res = document.getElementById('gift-res');
+  if (code.length !== 7) { res.innerHTML = '<div class="gift-res gift-bad">Kod ima oblik DK-XXXX</div>'; return; }
+  api('/api/club/code/' + code).then(function(d){
+    if (!d.found) { res.innerHTML = '<div class="gift-res gift-bad">✗ Kod ne postoji. Provjerite slova.</div>'; return; }
+    res.innerHTML = giftBox(d, d.valid ? '<div class="btns"><button class="b-yes" onclick="useGift(this)">✓ Iskoristi</button></div>' : '');
+  }).catch(function(){ res.innerHTML = '<div class="gift-res gift-bad">Nema veze — pokušajte ponovno.</div>'; });
+}
+function useGift(btn){
+  btn.disabled = true;
+  var code = document.getElementById('gift-in').value, res = document.getElementById('gift-res');
+  fetch('/api/club/code/' + code + '/use', {method: 'POST', headers: {'X-Waiter-Pin': PIN}}).then(function(r){ return r.json(); }).then(function(d){
+    if (d.ok) res.innerHTML = '<div class="gift-res gift-ok"><b style="font-size:1.4rem">✓ Iskorišteno: ' + esc(d.gift) + '</b><br>' + esc(d.name) + '. Unesite poklon u blagajnu.</div>';
+    else res.innerHTML = '<div class="gift-res gift-bad">✗ ' + (d.error === 'used' ? 'Kod je već iskorišten.' : d.error === 'expired' ? 'Kod je istekao.' : 'Nije uspjelo.') + '</div>';
+  }).catch(function(){ btn.disabled = false; res.insertAdjacentHTML('beforeend', '<div class="gift-res gift-bad">Nema veze — pokušajte ponovno.</div>'); });
+}
 function drawSoldout(){
   var q = document.getElementById('so-q').value.trim().toLowerCase();
   var row = function(it){

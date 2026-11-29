@@ -159,3 +159,33 @@ export async function askClaude(env, chat, soldout = []) {
   const reply = response.content.filter(b => b.type === 'text').map(b => b.text).join('').trim();
   return { reply };
 }
+
+// Deveron klub: the owner writes one line ("Monday 20 % off pizza"), Claude turns it into a short SMS
+// offer for club members. The owner reviews and edits it before it is sent.
+export async function draftOffer(env, line, language) {
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  const model = env.AI_MODEL || DEFAULT_MODEL;
+  const params = {
+    model,
+    max_tokens: 1000,
+    system: `You write SMS offers for members of the Deveron club, the guest club of Deveron Gastro Pub in Mali Lošinj, Croatia.
+Write in ${language}. Plain text, at most 230 characters, no emojis, no hashtags, no quotation marks around the text.
+Start with "Deveron:". Use only the offer, dishes, prices and dates the owner gives; never add discounts, conditions or dishes of your own.
+End with how to book: phone 051 231 234 (in English: +385 51 231 234). Reply with the SMS text only.
+
+# Restaurant
+${RESTAURANT}`,
+    messages: [{ role: 'user', content: `The owner's offer: ${line}` }],
+  };
+  let response;
+  if (/opus-5|fable/.test(model)) {
+    response = await client.beta.messages.create({
+      ...params, output_config: { effort: 'low' },
+      betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+    });
+  } else {
+    response = await client.messages.create(params);
+  }
+  if (response.stop_reason === 'refusal') return '';
+  return response.content.filter(b => b.type === 'text').map(b => b.text).join('').trim().slice(0, 320);
+}

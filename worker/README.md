@@ -51,6 +51,22 @@ U `/admin` → **HACCP**: pregled po razdoblju (tablica temperatura po danima s 
 - **Tlocrt**: stolovi terase i restorana. Stol se povuče na novo mjesto, a dodirom mu se mijenja naziv, broj mjesta i prostor; tu se i dodaje ili briše. Broj u QR kodu (`?stol=12`) se ne mijenja, pa se QR kartice tiskaju samo za nove stolove (`deveronpub.com/qr.html` uvijek pokazuje trenutne nazive).
 - **Narudžbe za van na webu**: prekidač Pauziraj / Uključi (zadano pauzirano). Dok je pauzirano, gumb „Naruči za van" je skriven, a Worker odbija narudžbe za van.
 
+## Deveron klub (SMS)
+Gost se učlani na `https://deveronpub.com/klub.html` (ime, mobitel, rođendan, pristanak) i dobije SMS s kodom `DK-XXXX`. Konobar na tabletu: **🎁 Kod** → upiše kod → „✓ Iskoristi”. Kodovi:
+- **dobrodošlica** odmah nakon učlanjenja (14 dana),
+- **rođendan** tjedan prije rođendana (14 dana),
+- **povratak** nakon 30 dana bez dolaska (14 dana, najviše jednom u 60 dana),
+- **preporuka**: kad prijatelj s pozivnice prvi put iskoristi svoj kod, onaj tko ga je pozvao dobije poklon (30 dana).
+
+Pokloni, uključivanje kluba i broj vlasnika: `/admin` → **Klub**. Tamo je i **Ponuda za mirne dane**: jedna rečenica → „✨ Claude složi poruku” → pregled → „Pošalji svim članovima”. Ponedjeljkom u 9 h vlasnik dobije SMS sa sažetkom prošlog tjedna.
+
+SMS-ove šalje Android tablet sa SIM karticom:
+1. Na tablet instalirati aplikaciju **SMS Gateway for Android** (sms-gate.app), dopustiti joj slanje SMS-a, uključiti **Cloud server** i pokrenuti je. Tablet mora biti uključen i na internetu.
+2. U Cloudflareu (Workers & Pages → deveron-gastro-pub → Settings → Variables and Secrets) dodati tajne `SMS_USER` i `SMS_PASS` – korisničko ime i lozinka koje aplikacija prikazuje pod „Cloud server”. (`SMS_URL` samo ako se koristi vlastiti poslužitelj.)
+3. U `/admin` → Klub upisati poklone i broj vlasnika, „📱 Probni SMS vlasniku”, pa uključiti klub.
+
+SMS-ovi idu od 09:00 do 20:30, do 40 svakih 15 minuta (Cloudflare cron u `wrangler.toml`); neuspjeli se pokušaju još dvaput. Odjava (poveznica u svakoj poruci) briše člana i njegove kodove. Član koji dvije godine ne dođe briše se automatski.
+
 ## AI asistent
 Gosti na webu (kartica „AI Chat") pitaju o jelima, vinima, alergenima i restoranu; odgovara Claude (Anthropic) na jeziku gosta, samo iz `menu.csv` i podataka o restoranu u `src/ai.js`.
 1. [console.anthropic.com](https://console.anthropic.com) → **API Keys** → **Create Key**. Ključ se nikome ne šalje.
@@ -74,6 +90,9 @@ Kartica „AI Chat" vidi se samo kad je ključ upisan i prekidač uključen. Ogr
   `GET /api/menu-names`, `POST /api/soldout {name, on}`, `GET|POST /api/reservations`,
   `POST /api/reservations/:id/confirm|reject|arrived|noshow|cancel` (zaglavlje `X-Waiter-Pin`)
 - `GET /api/haccp`, `POST /api/haccp/temp|task|goods` (zaglavlje `X-Haccp-Pin`)
+- `POST /api/club/join` {name, phone, bday?, consent, lang, ref?}, `POST /api/club/out` {t} (gosti)
+- `GET /api/club/code/:code`, `POST /api/club/code/:code/use` (zaglavlje `X-Waiter-Pin`)
+- `GET /api/admin/club`, `POST /api/admin/club/settings|draft|campaign|test`, `DELETE /api/admin/club/members/:id`
 - `GET /api/admin/orders?from=&to=`, `GET /api/admin/haccp?from=&to=`, `POST /api/admin/haccp/points`, `GET /api/admin/cards`, `DELETE /api/admin/cards/:code`, `GET|POST /api/admin/settings`, `GET|POST /api/admin/tables` (zaglavlje `X-Admin-Pin`)
 
 Čuvanje: narudžbe (stol i za van) i rezervacije godinu dana; ime i mobitel gosta za van 7 dana, kod rezervacije 30 dana nakon datuma; loyalty kartice 2 godine od zadnjeg korištenja. Tablet prikazuje samo otvorene narudžbe iz zadnja 24 sata.
