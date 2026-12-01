@@ -116,20 +116,6 @@ header h1{font-size:1.2rem;letter-spacing:.12em;}
 .so-row button{flex-shrink:0;border:none;border-radius:8px;padding:.55rem .8rem;font-weight:bold;cursor:pointer;background:#eee;color:#333;}
 .so-row.off span{color:#b71c1c;text-decoration:line-through;}
 .so-row.off button{background:#1b7f3b;color:#fff;}
-/* staff schedule (read only) */
-#rost{padding:1rem;}
-.ro-nav{display:flex;gap:.5rem;align-items:center;margin-bottom:.8rem;flex-wrap:wrap;}
-.ro-nav button{padding:.5rem .9rem;border:1px solid #ccc;border-radius:8px;background:#fff;font-size:1rem;cursor:pointer;}
-.ro-nav b{font-size:1.1rem;min-width:11rem;text-align:center;}
-.ro{width:100%;border-collapse:collapse;table-layout:fixed;background:#fff;font-size:.95rem;}
-.ro th,.ro td{border:1px solid #ddd;padding:.4rem;vertical-align:top;}
-.ro th{background:#f0f2f5;}
-.ro th.today{background:var(--navy);color:var(--gold);}
-.ro td.lbl{font-weight:bold;background:#fafbfc;width:8.5rem;}
-.ro td.lbl small{display:block;font-weight:normal;color:#666;}
-.ro .nm{display:block;background:#eef3fb;border-radius:6px;padding:.2rem .4rem;margin-bottom:.2rem;}
-.ro .nm small{color:#555;}
-.ro td.off{background:#f3f3f3;color:#555;font-size:.85rem;}
 </style>
 </head>
 <body>
@@ -189,10 +175,7 @@ header h1{font-size:1.2rem;letter-spacing:.12em;}
     </div>
   </div>
 </div>
-<div id="rost" hidden>
-  <div class="ro-nav"><button onclick="rosWeek(-7)">◀</button><b id="ros-title"></b><button onclick="rosWeek(7)">▶</button><button onclick="rosWeek(0)">Ovaj tjedan</button></div>
-  <table class="ro" id="ros-grid"></table>
-</div>
+<div id="rost" hidden style="padding:1rem"><!--ROSTER--></div>
 <div id="plan" hidden>
   <div class="plan-tabs" id="plan-tabs"></div>
   <div class="floor" id="floor"></div>
@@ -444,46 +427,15 @@ function tname(id){
 }
 var VIEW = 'orders';
 
-// ---- staff schedule, read only (edited in the admin page) ----
-var ROS_MON = '', ROS_DAYS = ['Pon', 'Uto', 'Sri', 'Čet', 'Pet', 'Sub', 'Ned'], ROS_LEAVE = {slobodno: 'slobodan', godisnji: 'godišnji', bolovanje: 'bolovanje'};
-function rosIso(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-function rosMonday(){ var d = new Date(); d.setHours(12); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return rosIso(d); }
-function rosDM(day){ return +day.slice(8) + '.' + +day.slice(5, 7) + '.'; }
-function rosWeek(n){
-  if (!n) return rosLoad(rosMonday());
-  var d = new Date(ROS_MON + 'T12:00:00'); d.setDate(d.getDate() + n); rosLoad(rosIso(d));
-}
-function rosLoad(mon){
-  ROS_MON = mon;
-  api('/api/roster?week=' + mon).then(function(d){
-    var today = rosIso(new Date()), names = {};
-    d.staff.forEach(function(x){ names[x.id] = x.name; });
-    document.getElementById('ros-title').textContent = rosDM(d.days[0]) + ' – ' + rosDM(d.days[6]) + d.days[6].slice(0, 4) + '.';
-    var h = '<tr><th style="width:8.5rem"></th>' + d.days.map(function(day, i){ return '<th class="' + (day === today ? 'today' : '') + '">' + ROS_DAYS[i] + ' ' + rosDM(day) + '</th>'; }).join('') + '</tr>';
-    d.shifts.forEach(function(sh){
-      [['sank', 'Šank'], ['terasa', 'Terasa']].forEach(function(a){
-        h += '<tr><td class="lbl">' + esc(sh.name) + ' · ' + a[1] + '<small>' + sh.start + '–' + sh.end + '</small></td>' + d.days.map(function(day){
-          return '<td>' + d.roster.filter(function(r){ return r.day === day && r.shift === sh.id && r.area === a[0]; }).map(function(r){
-            return '<span class="nm">' + esc(names[r.staff] || '?') + ((r.start || r.end) ? ' <small>' + (r.start || sh.start) + '–' + (r.end || sh.end) + '</small>' : '') +
-              (r.note ? '<br><small>' + esc(r.note) + '</small>' : '') + '</span>';
-          }).join('') + '</td>';
-        }).join('') + '</tr>';
-      });
-    });
-    h += '<tr><td class="lbl">Slobodni</td>' + d.days.map(function(day){
-      return '<td class="off">' + d.leave.filter(function(l){ return l.day_from <= day && l.day_to >= day; })
-        .map(function(l){ return esc(names[l.staff] || '?') + ' (' + ROS_LEAVE[l.kind] + ')'; }).join('<br>') + '</td>';
-    }).join('') + '</tr>';
-    document.getElementById('ros-grid').innerHTML = h;
-  }).catch(function(){ document.getElementById('ros-grid').innerHTML = '<tr><td>Raspored se ne može učitati — provjerite internet.</td></tr>'; });
-}
+// Staff schedule: shared with the admin page (roster.html), the waiters make it themselves
+var RO_PIN_HEADER = 'X-Waiter-Pin';
 function setView(v){
   VIEW = v;
   document.getElementById('grid').hidden = v !== 'orders';
   document.getElementById('plan').hidden = v !== 'plan';
   document.getElementById('resv').hidden = v !== 'res';
   document.getElementById('rost').hidden = v !== 'ros';
-  if (v === 'ros') rosLoad(ROS_MON || rosMonday());
+  if (v === 'ros') roShow();
   ['orders', 'plan', 'res', 'ros'].forEach(function(x){ document.getElementById('v-' + x).className = x === v ? 'on' : ''; });
   if (v === 'plan') drawPlan();
   if (v === 'res') loadRes(RDAY || TODAY);

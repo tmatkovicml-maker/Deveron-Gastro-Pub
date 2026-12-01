@@ -52,13 +52,12 @@ U `/admin` → **HACCP**: pregled po razdoblju (tablica temperatura po danima s 
 - **Narudžbe za van na webu**: prekidač Pauziraj / Uključi (zadano pauzirano). Dok je pauzirano, gumb „Naruči za van" je skriven, a Worker odbija narudžbe za van.
 
 ## Raspored (šank i terasa)
-`/admin` → **Raspored**: tjedan po smjenama (Jutro 08–15, Međusmjena 12–20, Večer 15–22; mijenja se ispod tablice) i mjestu (šank, terasa).
+Konobari ga slažu sami na tabletu: **👥 Raspored** (isto je i u `/admin` → **Raspored**). Tjedan po smjenama (Jutro 08–15, Međusmjena 12–20, Večer 15–22; mijenja se ispod tablice) i mjestu (šank, terasa).
 - „＋ dodaj” u polju stavlja djelatnika u smjenu; dodir na ime → stvarno vrijeme (npr. ostao do 23:30), napomena ili uklanjanje.
 - Crveno: obavezna smjena bez ikoga ili djelatnik koji je taj dan slobodan / na godišnjem / bolovanju.
 - Narančasto: premalo odmora. Dan prije slobodnog dana radi se jutro, dan poslije popodne, tako da je oko slobodnog dana 48 sati odmora; između dvije smjene najmanje 12 sati. U popisu „＋ dodaj” uz ime piše „sutra slobodan → jutro” / „jučer slobodan → popodne”.
 - **Sati ovaj tjedan** po osobi; preko 40 sati označeno je kao prekovremeno.
 - **⧉ Kopiraj prošli tjedan** (preskače one koji su slobodni), **🖨 Ispis** za oglasnu ploču (A4 položeno).
-- Djelatnici na tabletu: **👥 Raspored** (samo pregled).
 
 ## Deveron klub (SMS)
 Gost se učlani na `https://deveronpub.com/klub.html` (ime, mobitel, rođendan, pristanak) i dobije SMS s kodom `DK-XXXX`. Konobar na tabletu: **🎁 Kod** → upiše kod → „✓ Iskoristi”. Kodovi:
@@ -101,7 +100,7 @@ Kartica „AI Chat" vidi se samo kad je ključ upisan i prekidač uključen. Ogr
 - `GET /api/haccp`, `POST /api/haccp/temp|task|goods` (zaglavlje `X-Haccp-Pin`)
 - `POST /api/club/join` {name, phone, bday?, consent, lang, ref?}, `POST /api/club/out` {t} (gosti)
 - `GET /api/club/code/:code`, `POST /api/club/code/:code/use` (zaglavlje `X-Waiter-Pin`)
-- `GET /api/roster?week=` (zaglavlje `X-Waiter-Pin`), `GET /api/admin/roster?week=`, `POST /api/admin/roster/assign|copy|staff|shifts|leave|:id`, `DELETE /api/admin/roster/:id`, `DELETE /api/admin/leave/:id`
+- `GET /api/roster?week=`, `POST /api/roster/assign|copy|staff|shifts|leave|:id`, `DELETE /api/roster/:id`, `DELETE /api/roster/leave/:id` (zaglavlje `X-Waiter-Pin` ili `X-Admin-Pin`)
 - `GET /api/admin/club`, `POST /api/admin/club/settings|draft|campaign|test`, `DELETE /api/admin/club/members/:id`
 - `GET /api/admin/orders?from=&to=`, `GET /api/admin/haccp?from=&to=`, `POST /api/admin/haccp/points`, `GET /api/admin/cards`, `DELETE /api/admin/cards/:code`, `GET|POST /api/admin/settings`, `GET|POST /api/admin/tables` (zaglavlje `X-Admin-Pin`)
 
