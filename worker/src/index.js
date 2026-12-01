@@ -55,6 +55,7 @@ import WAITER_PAGE from './waiter.html';
 import ADMIN_PAGE from './admin.html';
 import KITCHEN_PAGE from './kitchen.html';
 import HACCP_PAGE from './haccp.html';
+import ROSTER_UI from './roster.html';
 import { askClaude, validChat, menuNames, draftOffer } from './ai.js';
 import { CODE_DAYS, KINDS, randomCode, normClubCode, shortDate, smsConfigured, sendSms, smsLang, codeSms, offerFooter, inviteLink } from './club.js';
 
@@ -1414,10 +1415,52 @@ export default {
       if (!m[2] && request.method === 'GET') return json(await store.clubCode(code));
     }
 
-    if (path === '/api/roster' && request.method === 'GET') {
-      const err = pinError(request, env);
-      if (err) return json({ error: err }, 401);
-      return json(await store.week(mondayOf(url.searchParams.get('week'))));
+    // ---- staff schedule (bar and terrace): the waiters make it on the tablet, admins can too ----
+    if (path === '/api/roster' || path.startsWith('/api/roster/')) {
+      if (pinError(request, env) && adminError(request, env)) return json({ error: pinError(request, env) }, 401);
+      if (path === '/api/roster' && request.method === 'GET') {
+        return json(await store.week(mondayOf(url.searchParams.get('week'))));
+      }
+      if (path.startsWith('/api/roster/') && request.method === 'POST') {
+        let body = {};
+        try { body = await request.json(); } catch {}
+        const what = path.slice('/api/roster/'.length);
+        let res;
+        if (what === 'assign') {
+          const a = { day: str(body.day, 10), shift: parseInt(body.shift, 10), area: body.area, staff: parseInt(body.staff, 10) };
+          if (!isDay(a.day) || !a.shift || !a.staff || !ROSTER_AREAS.includes(a.area)) return json({ error: 'invalid' }, 400);
+          res = await store.assign(a);
+        } else if (/^\d+$/.test(what)) {
+          const u = { start: str(body.start, 5), end: str(body.end, 5), note: str(body.note, 120) };
+          if ((u.start && !isTime(u.start)) || (u.end && !isTime(u.end))) return json({ error: 'invalid' }, 400);
+          res = await store.updateAssignment(+what, u);
+        } else if (what === 'copy') {
+          res = await store.copyWeek(mondayOf(body.week));
+        } else if (what === 'staff') {
+          const list = validStaffList(body);
+          if (!list) return json({ error: 'invalid' }, 400);
+          await store.saveStaff(list);
+          res = await store.week(mondayOf(body.week));
+        } else if (what === 'shifts') {
+          const list = validShiftList(body);
+          if (!list) return json({ error: 'invalid' }, 400);
+          await store.saveShifts(list);
+          res = await store.week(mondayOf(body.week));
+        } else if (what === 'leave') {
+          const l = { staff: parseInt(body.staff, 10), from: str(body.from, 10), to: str(body.to, 10), kind: body.kind };
+          if (!l.staff || !isDay(l.from) || !isDay(l.to) || l.to < l.from || !LEAVE_KINDS.includes(l.kind)) return json({ error: 'invalid' }, 400);
+          res = await store.addLeave(l);
+        } else return json({ error: 'not_found' }, 404);
+        return json(res, res.status || 200);
+      }
+      m = path.match(/^\/api\/roster\/(\d+)$/);
+      if (m && request.method === 'DELETE') {
+        const res = await store.unassign(+m[1]);
+        return json(res, res.status || 200);
+      }
+      m = path.match(/^\/api\/roster\/leave\/(\d+)$/);
+      if (m && request.method === 'DELETE') return json(await store.deleteLeave(+m[1], mondayOf(url.searchParams.get('week'))));
+      return json({ error: 'not_found' }, 404);
     }
 
     if (path === '/api/menu-names' && request.method === 'GET') {
@@ -1520,50 +1563,6 @@ export default {
         if (!list) return json({ error: 'invalid' }, 400);
         return json(await store.saveHaccpPoints(list));
       }
-      // ---- staff schedule ----
-      if (path === '/api/admin/roster' && request.method === 'GET') {
-        return json(await store.week(mondayOf(url.searchParams.get('week'))));
-      }
-      if (path.startsWith('/api/admin/roster/') && request.method === 'POST') {
-        let body = {};
-        try { body = await request.json(); } catch {}
-        const what = path.slice('/api/admin/roster/'.length);
-        let res;
-        if (what === 'assign') {
-          const a = { day: str(body.day, 10), shift: parseInt(body.shift, 10), area: body.area, staff: parseInt(body.staff, 10) };
-          if (!isDay(a.day) || !a.shift || !a.staff || !ROSTER_AREAS.includes(a.area)) return json({ error: 'invalid' }, 400);
-          res = await store.assign(a);
-        } else if (/^\d+$/.test(what)) {
-          const u = { start: str(body.start, 5), end: str(body.end, 5), note: str(body.note, 120) };
-          if ((u.start && !isTime(u.start)) || (u.end && !isTime(u.end))) return json({ error: 'invalid' }, 400);
-          res = await store.updateAssignment(+what, u);
-        } else if (what === 'copy') {
-          res = await store.copyWeek(mondayOf(body.week));
-        } else if (what === 'staff') {
-          const list = validStaffList(body);
-          if (!list) return json({ error: 'invalid' }, 400);
-          await store.saveStaff(list);
-          res = await store.week(mondayOf(body.week));
-        } else if (what === 'shifts') {
-          const list = validShiftList(body);
-          if (!list) return json({ error: 'invalid' }, 400);
-          await store.saveShifts(list);
-          res = await store.week(mondayOf(body.week));
-        } else if (what === 'leave') {
-          const l = { staff: parseInt(body.staff, 10), from: str(body.from, 10), to: str(body.to, 10), kind: body.kind };
-          if (!l.staff || !isDay(l.from) || !isDay(l.to) || l.to < l.from || !LEAVE_KINDS.includes(l.kind)) return json({ error: 'invalid' }, 400);
-          res = await store.addLeave(l);
-        } else return json({ error: 'not_found' }, 404);
-        return json(res, res.status || 200);
-      }
-      m = path.match(/^\/api\/admin\/roster\/(\d+)$/);
-      if (m && request.method === 'DELETE') {
-        const res = await store.unassign(+m[1]);
-        return json(res, res.status || 200);
-      }
-      m = path.match(/^\/api\/admin\/leave\/(\d+)$/);
-      if (m && request.method === 'DELETE') return json(await store.deleteLeave(+m[1], mondayOf(url.searchParams.get('week'))));
-
       if (path === '/api/admin/club' && request.method === 'GET') {
         return json(await store.adminClub());
       }
@@ -1613,10 +1612,10 @@ export default {
       return json({ error: 'not_found' }, 404);
     }
 
-    if (path === '/' || path === '/konobar') return html(WAITER_PAGE);
+    if (path === '/' || path === '/konobar') return html(WAITER_PAGE.replace('<!--ROSTER-->', ROSTER_UI));
     if (path === '/kuhinja') return html(KITCHEN_PAGE);
     if (path === '/haccp') return html(HACCP_PAGE);
-    if (path === '/admin') return html(ADMIN_PAGE);
+    if (path === '/admin') return html(ADMIN_PAGE.replace('<!--ROSTER-->', ROSTER_UI));
     return new Response('Not found', { status: 404 });
   },
 
