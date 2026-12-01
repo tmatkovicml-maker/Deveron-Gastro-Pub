@@ -9,6 +9,10 @@ ROOT = Path(__file__).resolve().parent.parent
 FAQ = [
  ("Koje je radno vrijeme?", "Otvoreni smo svaki dan od 08:00 do 24:00, cijelu godinu. Kuhinja radi od 08:00 do 22:00. Zatvoreni smo samo 25. prosinca.",
   "What are your opening hours?", "We are open every day from 08:00 to midnight, all year round. The kitchen is open from 08:00 to 22:00. We are closed only on 25 December."),
+ ("Radite li zimi?", "Da, otvoreni smo cijelu godinu, i zimi, svaki dan od 08:00 do 24:00. Zatvoreni smo samo 25. prosinca.",
+  "Are you open in winter?", "Yes, we are open all year round, in winter too, every day from 08:00 to midnight. We are closed only on 25 December."),
+ ("Radite li na Silvestrovo?", "Da. 31. prosinca imamo dvije večere, od 18:00 do 21:00 i od 21:00 do 24:00, uz novogodišnji meni. Potrebna je rezervacija na <a href=\"tel:+38551231234\">051 231 234</a>. Više na stranici <a href=\"/silvestrovo.html\">Silvestrovo</a>.",
+  "Are you open on New Year's Eve?", "Yes. On 31 December we serve dinner in two sittings, 18:00–21:00 and 21:00–24:00, with a New Year's menu. Booking is required on <a href=\"tel:+38551231234\">+385 51 231 234</a>. More on the <a href=\"/silvestrovo.html\">New Year's Eve page</a>."),
  ("Gdje se nalazite?", "Ulica Vladimira Gortana 32, 51550 Mali Lošinj, blizu luke. <a href=\"https://maps.google.com/?q=Deveron+Gastro+Pub+Mali+Losinj\">Otvori u Google Maps</a>.",
   "Where are you?", "Ulica Vladimira Gortana 32, 51550 Mali Lošinj, near the harbour. <a href=\"https://maps.google.com/?q=Deveron+Gastro+Pub+Mali+Losinj\">Open in Google Maps</a>."),
  ("Kako mogu rezervirati stol?", "Na <a href=\"/\">deveronpub.com</a> pritisnite <b>Rezerviraj</b> ili nazovite <a href=\"tel:+38551231234\">+385 51 231 234</a>. Za više od 12 osoba molimo nazovite nas.",
