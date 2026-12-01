@@ -85,6 +85,11 @@ const DEFAULT_HACCP = [
 // Members who have not come for two years are removed; the message log is kept 90 days.
 const SMS_FROM = 9 * 60, SMS_UNTIL = 20 * 60 + 30, SMS_BATCH = 40;
 const KEEP_CLUB = 730 * DAY, KEEP_CLUB_MSGS = 90 * DAY, BACK_AFTER = 30 * DAY, BACK_REPEAT = 60 * DAY;
+// Staff schedule (bar and terrace): starting shifts, changed in the admin page.
+// "required" shifts are flagged when nobody is on them; a full week is 40 hours.
+const ROSTER_AREAS = ['sank', 'terasa'];
+const DEFAULT_SHIFTS = [['Jutro', '08:00', '15:00', 1], ['Međusmjena', '12:00', '20:00', 0], ['Večer', '15:00', '22:00', 1]];
+const LEAVE_KINDS = ['slobodno', 'godisnji', 'bolovanje'];
 const TAKEAWAY_FROM = 8 * 60, TAKEAWAY_UNTIL = 21 * 60 + 30;   // minutes of the day, Croatian time
 const CLOSED_DAYS = [[12, 25]];                                // [month, day]
 const DEFAULT_TIERS = '100:10,300:15';
@@ -220,6 +225,21 @@ export class Orders extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS club_msgs (
       id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL, member INTEGER, phone TEXT NOT NULL, kind TEXT NOT NULL,
       text TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', tries INTEGER NOT NULL DEFAULT 0, tried INTEGER, sent INTEGER, error TEXT)`);
+    // Staff schedule: people, shifts, who works which shift where on which day, and days off
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS staff (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, area TEXT NOT NULL DEFAULT 'terasa',
+      active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS shifts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL,
+      required INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0)`);
+    if (!this.sql.exec('SELECT COUNT(*) AS n FROM shifts').one().n)
+      DEFAULT_SHIFTS.forEach(([name, a, b, req], i) => this.sql.exec('INSERT INTO shifts (name, start, end, required, sort) VALUES (?, ?, ?, ?, ?)', name, a, b, req, i));
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS roster (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, shift INTEGER NOT NULL, area TEXT NOT NULL, staff INTEGER NOT NULL,
+      start TEXT, end TEXT, note TEXT, UNIQUE (day, shift, area, staff))`);
+    this.sql.exec('CREATE INDEX IF NOT EXISTS roster_day ON roster (day)');
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS leave (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, staff INTEGER NOT NULL, day_from TEXT NOT NULL, day_to TEXT NOT NULL, kind TEXT NOT NULL)`);
     this.sql.exec(`INSERT OR IGNORE INTO settings (k, v) VALUES ('club', '0'), ('club_gifts', '{}'), ('club_owner', ''),
       ('club_daily', ''), ('club_monday', '')`);
   }
@@ -722,6 +742,97 @@ export class Orders extends DurableObject {
     return this.adminClub();
   }
 
+  // ---- staff schedule (bar and terrace) ----
+  // Everything for one week (Monday..Sunday): people, shifts, assignments, days off and hours per person
+  week(monday) {
+    const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+    const staff = this.sql.exec('SELECT * FROM staff ORDER BY active DESC, sort, name').toArray();
+    const shifts = this.sql.exec('SELECT * FROM shifts ORDER BY sort, start').toArray();
+    const roster = this.sql.exec('SELECT * FROM roster WHERE day >= ? AND day <= ? ORDER BY day, shift, area, id', days[0], days[6]).toArray();
+    const leave = this.sql.exec('SELECT * FROM leave WHERE day_to >= ? AND day_from <= ? ORDER BY day_from', days[0], days[6]).toArray();
+    const byShift = Object.fromEntries(shifts.map(x => [x.id, x]));
+    const hours = {};
+    for (const r of roster) {
+      const sh = byShift[r.shift];
+      if (sh) hours[r.staff] = (hours[r.staff] || 0) + shiftHours(r.start || sh.start, r.end || sh.end);
+    }
+    return { monday, days, staff, shifts, roster, leave, hours };
+  }
+
+  assign(a) {
+    if (!this.sql.exec('SELECT id FROM staff WHERE id = ? AND active = 1', a.staff).toArray()[0]) return { error: 'no_staff', status: 400 };
+    if (!this.sql.exec('SELECT id FROM shifts WHERE id = ?', a.shift).toArray()[0]) return { error: 'no_shift', status: 400 };
+    this.sql.exec('INSERT OR IGNORE INTO roster (day, shift, area, staff) VALUES (?, ?, ?, ?)', a.day, a.shift, a.area, a.staff);
+    return this.week(periodStart('weekly', a.day));
+  }
+
+  // Actual times when someone came early or stayed longer, and a note
+  updateAssignment(id, u) {
+    const r = this.sql.exec('SELECT day FROM roster WHERE id = ?', id).toArray()[0];
+    if (!r) return { error: 'not_found', status: 404 };
+    this.sql.exec('UPDATE roster SET start = ?, end = ?, note = ? WHERE id = ?', u.start || null, u.end || null, u.note || null, id);
+    return this.week(periodStart('weekly', r.day));
+  }
+
+  unassign(id) {
+    const r = this.sql.exec('SELECT day FROM roster WHERE id = ?', id).toArray()[0];
+    if (!r) return { error: 'not_found', status: 404 };
+    this.sql.exec('DELETE FROM roster WHERE id = ?', id);
+    return this.week(periodStart('weekly', r.day));
+  }
+
+  // Last week's shifts into this week (standard times), skipping people who are off or no longer working
+  copyWeek(monday) {
+    let added = 0, skipped = 0;
+    const prev = this.sql.exec(`SELECT r.* FROM roster r JOIN staff s ON s.id = r.staff WHERE s.active = 1 AND r.day >= ? AND r.day <= ?`,
+      addDays(monday, -7), addDays(monday, -1)).toArray();
+    for (const r of prev) {
+      const day = addDays(r.day, 7);
+      if (this.sql.exec('SELECT id FROM leave WHERE staff = ? AND day_from <= ? AND day_to >= ?', r.staff, day, day).toArray()[0]) { skipped++; continue; }
+      const before = this.sql.exec('SELECT COUNT(*) AS n FROM roster WHERE day = ?', day).one().n;
+      this.sql.exec('INSERT OR IGNORE INTO roster (day, shift, area, staff) VALUES (?, ?, ?, ?)', day, r.shift, r.area, r.staff);
+      if (this.sql.exec('SELECT COUNT(*) AS n FROM roster WHERE day = ?', day).one().n > before) added++;
+    }
+    return { ...this.week(monday), copied: added, skipped };
+  }
+
+  saveStaff(list) {
+    const keep = list.filter(x => x.id).map(x => x.id);
+    // People are never deleted (old weeks keep their names); leaving the list makes them inactive
+    for (const x of this.sql.exec('SELECT id FROM staff').toArray())
+      if (!keep.includes(x.id)) this.sql.exec('UPDATE staff SET active = 0 WHERE id = ?', x.id);
+    list.forEach((x, i) => {
+      if (x.id && this.sql.exec('SELECT id FROM staff WHERE id = ?', x.id).toArray()[0])
+        this.sql.exec('UPDATE staff SET name = ?, area = ?, active = ?, sort = ? WHERE id = ?', x.name, x.area, x.active ? 1 : 0, i, x.id);
+      else this.sql.exec('INSERT INTO staff (name, area, active, sort) VALUES (?, ?, ?, ?)', x.name, x.area, x.active ? 1 : 0, i);
+    });
+    return { ok: true };
+  }
+
+  saveShifts(list) {
+    const keep = list.filter(x => x.id).map(x => x.id);
+    for (const x of this.sql.exec('SELECT id FROM shifts').toArray())
+      if (!keep.includes(x.id) && !this.sql.exec('SELECT id FROM roster WHERE shift = ? LIMIT 1', x.id).toArray()[0])
+        this.sql.exec('DELETE FROM shifts WHERE id = ?', x.id);
+    list.forEach((x, i) => {
+      if (x.id && this.sql.exec('SELECT id FROM shifts WHERE id = ?', x.id).toArray()[0])
+        this.sql.exec('UPDATE shifts SET name = ?, start = ?, end = ?, required = ?, sort = ? WHERE id = ?', x.name, x.start, x.end, x.required ? 1 : 0, i, x.id);
+      else this.sql.exec('INSERT INTO shifts (name, start, end, required, sort) VALUES (?, ?, ?, ?, ?)', x.name, x.start, x.end, x.required ? 1 : 0, i);
+    });
+    return { ok: true };
+  }
+
+  addLeave(l) {
+    if (!this.sql.exec('SELECT id FROM staff WHERE id = ?', l.staff).toArray()[0]) return { error: 'no_staff', status: 400 };
+    this.sql.exec('INSERT INTO leave (staff, day_from, day_to, kind) VALUES (?, ?, ?, ?)', l.staff, l.from, l.to, l.kind);
+    return this.week(periodStart('weekly', l.from));
+  }
+
+  deleteLeave(id, monday) {
+    this.sql.exec('DELETE FROM leave WHERE id = ?', id);
+    return this.week(monday);
+  }
+
   card(code) {
     return code ? this.sql.exec('SELECT * FROM cards WHERE code = ?', code).toArray()[0] || null : null;
   }
@@ -1029,6 +1140,40 @@ function validHaccpPoints(body) {
   return out;
 }
 
+// Hours of a shift; an end before the start means after midnight (15:00–00:30)
+function shiftHours(start, end) {
+  const m = t => +t.slice(0, 2) * 60 + +t.slice(3);
+  let d = m(end) - m(start);
+  if (d <= 0) d += 24 * 60;
+  return Math.round(d / 60 * 100) / 100;
+}
+const isTime = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v || '');
+const mondayOf = v => periodStart('weekly', isDay(v) ? v : zagrebDay());
+
+function validStaffList(body) {
+  const list = Array.isArray(body?.staff) ? body.staff : null;
+  if (!list || list.length > 100) return null;
+  const out = [];
+  for (const x of list) {
+    const name = str(x?.name, 40), area = ROSTER_AREAS.includes(x?.area) ? x.area : 'oboje';
+    if (!name) return null;
+    out.push({ id: parseInt(x.id, 10) || 0, name, area: ['sank', 'terasa', 'oboje'].includes(x?.area) ? x.area : area, active: x.active !== false });
+  }
+  return out;
+}
+
+function validShiftList(body) {
+  const list = Array.isArray(body?.shifts) ? body.shifts : null;
+  if (!list || !list.length || list.length > 10) return null;
+  const out = [];
+  for (const x of list) {
+    const name = str(x?.name, 30);
+    if (!name || !isTime(x.start) || !isTime(x.end)) return null;
+    out.push({ id: parseInt(x.id, 10) || 0, name, start: x.start, end: x.end, required: x.required === true });
+  }
+  return out;
+}
+
 // Joining the club: name, phone, optional birthday ("MM-DD") and the guest's consent to SMS offers
 function validClubJoin(body) {
   const name = str(body?.name, 60), phone = normPhone(body?.phone), b = str(body?.bday, 5);
@@ -1265,6 +1410,12 @@ export default {
       if (!m[2] && request.method === 'GET') return json(await store.clubCode(code));
     }
 
+    if (path === '/api/roster' && request.method === 'GET') {
+      const err = pinError(request, env);
+      if (err) return json({ error: err }, 401);
+      return json(await store.week(mondayOf(url.searchParams.get('week'))));
+    }
+
     if (path === '/api/menu-names' && request.method === 'GET') {
       const err = pinError(request, env);
       if (err) return json({ error: err }, 401);
@@ -1365,6 +1516,50 @@ export default {
         if (!list) return json({ error: 'invalid' }, 400);
         return json(await store.saveHaccpPoints(list));
       }
+      // ---- staff schedule ----
+      if (path === '/api/admin/roster' && request.method === 'GET') {
+        return json(await store.week(mondayOf(url.searchParams.get('week'))));
+      }
+      if (path.startsWith('/api/admin/roster/') && request.method === 'POST') {
+        let body = {};
+        try { body = await request.json(); } catch {}
+        const what = path.slice('/api/admin/roster/'.length);
+        let res;
+        if (what === 'assign') {
+          const a = { day: str(body.day, 10), shift: parseInt(body.shift, 10), area: body.area, staff: parseInt(body.staff, 10) };
+          if (!isDay(a.day) || !a.shift || !a.staff || !ROSTER_AREAS.includes(a.area)) return json({ error: 'invalid' }, 400);
+          res = await store.assign(a);
+        } else if (/^\d+$/.test(what)) {
+          const u = { start: str(body.start, 5), end: str(body.end, 5), note: str(body.note, 120) };
+          if ((u.start && !isTime(u.start)) || (u.end && !isTime(u.end))) return json({ error: 'invalid' }, 400);
+          res = await store.updateAssignment(+what, u);
+        } else if (what === 'copy') {
+          res = await store.copyWeek(mondayOf(body.week));
+        } else if (what === 'staff') {
+          const list = validStaffList(body);
+          if (!list) return json({ error: 'invalid' }, 400);
+          await store.saveStaff(list);
+          res = await store.week(mondayOf(body.week));
+        } else if (what === 'shifts') {
+          const list = validShiftList(body);
+          if (!list) return json({ error: 'invalid' }, 400);
+          await store.saveShifts(list);
+          res = await store.week(mondayOf(body.week));
+        } else if (what === 'leave') {
+          const l = { staff: parseInt(body.staff, 10), from: str(body.from, 10), to: str(body.to, 10), kind: body.kind };
+          if (!l.staff || !isDay(l.from) || !isDay(l.to) || l.to < l.from || !LEAVE_KINDS.includes(l.kind)) return json({ error: 'invalid' }, 400);
+          res = await store.addLeave(l);
+        } else return json({ error: 'not_found' }, 404);
+        return json(res, res.status || 200);
+      }
+      m = path.match(/^\/api\/admin\/roster\/(\d+)$/);
+      if (m && request.method === 'DELETE') {
+        const res = await store.unassign(+m[1]);
+        return json(res, res.status || 200);
+      }
+      m = path.match(/^\/api\/admin\/leave\/(\d+)$/);
+      if (m && request.method === 'DELETE') return json(await store.deleteLeave(+m[1], mondayOf(url.searchParams.get('week'))));
+
       if (path === '/api/admin/club' && request.method === 'GET') {
         return json(await store.adminClub());
       }
