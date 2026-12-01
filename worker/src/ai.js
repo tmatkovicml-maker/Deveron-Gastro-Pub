@@ -18,7 +18,8 @@ const ALLERGENS = '1 cereals (gluten), 2 crustaceans, 3 eggs, 4 fish, 5 peanuts,
 const RESTAURANT = `Deveron Gastro Pub, Ulica Vladimira Gortana 32, 51550 Mali Lošinj, Croatia. Phone +385 51 231 234.
 Named after a sailing ship built in Great Britain for the Cosulich family of Lošinj, always captained by Lošinj sailors.
 Rated 12.5/20 points by Gault&Millau Croatia.
-Open every day 08:00–24:00, kitchen 08:00–22:00, closed on 25 December.
+Open all year round, every day 08:00–24:00, kitchen 08:00–22:00, closed on 25 December.
+New Year's Eve (31 December): dinner in two sittings, 18:00–21:00 and 21:00–24:00, with a New Year's menu; booking required by phone (+385 51 231 234). The New Year's menu and its price are given when booking.
 Table reservations: https://deveron-gastro-pub-1683645478.resos.com/booking
 WiFi network "deveronpub", password "deveronpub2019".
 Parking: Nova Obala, Lidl car park and the sports hall (Dvorana) car park, about 5 minutes' walk.
