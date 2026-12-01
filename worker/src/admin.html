@@ -93,6 +93,8 @@ button.del{background:#fdecea;color:#b71c1c;border:none;padding:.35rem .6rem;bor
 .chip{display:block;width:100%;text-align:left;border:1px solid #c8d3e6;background:#eef3fb;border-radius:6px;padding:.25rem .4rem;margin-bottom:.25rem;cursor:pointer;font-size:.85rem;}
 .chip small{color:#555;}
 .chip.bad{background:#fdecea;border-color:#e57373;}
+.chip.warn{background:#fff3e0;border-color:#ffb74d;}
+.chip .w{display:block;color:#b26a00;font-size:.75rem;}
 .ro select{width:100%;font-size:.8rem;padding:.2rem;border:1px dashed #bbb;border-radius:6px;background:#fff;color:#555;}
 .over{color:#b71c1c;font-weight:bold;}
 #ro-edit{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:30;}
@@ -229,7 +231,7 @@ button.del{background:#fdecea;color:#b71c1c;border:none;padding:.35rem .6rem;bor
       <button class="right" onclick="roPrint()">🖨 Ispis za oglasnu ploču</button>
     </div>
     <div class="box wrap ro-print"><h3 id="ro-ptitle" style="margin-bottom:.5rem"></h3><table class="ro" id="ro-grid"></table>
-      <p class="hint" style="margin-top:.5rem">Dodirnite ime za stvarno vrijeme (npr. ostao do 23:30), napomenu ili uklanjanje. Crveno = obavezna smjena bez ikoga ili osoba koja je taj dan slobodna.</p></div>
+      <p class="hint" style="margin-top:.5rem">Dodirnite ime za stvarno vrijeme (npr. ostao do 23:30), napomenu ili uklanjanje. Crveno = obavezna smjena bez ikoga ili osoba koja je taj dan slobodna. Narančasto = premalo odmora: dan prije slobodnog dana radi se jutro, dan poslije popodne (48 h odmora), a između dvije smjene najmanje 12 h.</p></div>
     <div class="two">
       <div class="box"><h3 style="margin-bottom:.5rem">⏱ Sati ovaj tjedan</h3><table><thead><tr><th>Djelatnik</th><th>Gdje</th><th class="num">Smjena</th><th class="num">Sati</th><th></th></tr></thead><tbody id="ro-hours"></tbody></table>
         <p class="hint" style="margin-top:.5rem">Puno radno vrijeme je 40 sati tjedno; više od toga označeno je kao prekovremeno.</p></div>
@@ -374,10 +376,59 @@ function roWeek(n){
 }
 function roPost(path, body){ return kpost('/api/admin/roster/' + path, Object.assign({week: RO_MON}, body)); }
 function roOff(staff, day){ return RO.leave.filter(function(l){ return l.staff === staff && l.day_from <= day && l.day_to >= day; })[0]; }
+// Rest rules: a day off is the 48 hours between the last shift before it (a morning shift) and the
+// first one after it (an afternoon shift); between two shifts at least 12 hours.
+var RO_REST_OFF = 48, RO_REST_DAY = 12;
+function roTimes(r){
+  var sh = RO.shifts.filter(function(x){ return x.id === r.shift; })[0]; if (!sh) return null;
+  var st = r.start || sh.start, en = r.end || sh.end, base = new Date(r.day + 'T00:00:00').getTime();
+  var s0 = base + (+st.slice(0, 2) * 60 + +st.slice(3)) * 60000, e0 = base + (+en.slice(0, 2) * 60 + +en.slice(3)) * 60000;
+  if (e0 <= s0) e0 += 24 * 3600000;
+  return {s: s0, e: e0};
+}
+function roHoursTxt(ms){ return roHrs(ms / 3600000) + ' h'; }
+// Warnings per assignment id
+function roRest(){
+  var warn = {}, all = RO.roster.concat(RO.edges || []);
+  function add(id, t){ if (RO.roster.some(function(r){ return r.id === id; })) (warn[id] = warn[id] || []).push(t); }
+  RO.staff.forEach(function(p){
+    var mine = all.filter(function(r){ return r.staff === p.id; }).map(function(r){ var t = roTimes(r); return t ? {r: r, s: t.s, e: t.e} : null; })
+      .filter(Boolean).sort(function(a, b){ return a.s - b.s; });
+    for (var i = 1; i < mine.length; i++) {
+      var gap = mine[i].s - mine[i - 1].e;
+      if (gap < 0) add(mine[i].r.id, 'preklapa se s drugom smjenom');
+      else if (gap < RO_REST_DAY * 3600000 && mine[i].r.day !== mine[i - 1].r.day) add(mine[i].r.id, 'samo ' + roHoursTxt(gap) + ' odmora');
+    }
+    // blocks of consecutive days off
+    var offs = RO.leave.filter(function(l){ return l.staff === p.id && l.kind === 'slobodno'; });
+    offs.forEach(function(l){
+      var a = new Date(l.day_from + 'T00:00:00').getTime(), b = new Date(l.day_to + 'T00:00:00').getTime() + 24 * 3600000;
+      var before = mine.filter(function(x){ return x.e <= a + 6 * 3600000 && x.r.day < l.day_from; }).pop();
+      var after = mine.filter(function(x){ return x.s >= b - 6 * 3600000 && x.r.day > l.day_to; })[0];
+      if (!before || !after) return;
+      var gap = after.s - before.e;
+      if (gap < RO_REST_OFF * 3600000) {
+        var t = 'odmor oko slobodnog dana ' + roHoursTxt(gap) + ' (treba 48 h)';
+        if (before.e > a - 9 * 3600000) add(before.r.id, t + ' – dan prije: jutro');
+        if (after.s < b + 15 * 3600000) add(after.r.id, t + ' – dan poslije: popodne');
+        if (before.e <= a - 9 * 3600000 && after.s >= b + 15 * 3600000) add(after.r.id, t);
+      }
+    });
+  });
+  return warn;
+}
+// Hint in the "+ dodaj" list: off tomorrow -> morning, off yesterday -> afternoon
+function roHint(staff, day){
+  var d = new Date(day + 'T12:00:00'), prev = new Date(d), next = new Date(d);
+  prev.setDate(d.getDate() - 1); next.setDate(d.getDate() + 1);
+  var offNext = RO.leave.some(function(l){ return l.staff === staff && l.kind === 'slobodno' && l.day_from === isoDay(next.getTime()); });
+  var offPrev = RO.leave.some(function(l){ return l.staff === staff && l.kind === 'slobodno' && l.day_to === isoDay(prev.getTime()); });
+  return offNext ? ' (sutra slobodan → jutro)' : offPrev ? ' (jučer slobodan → popodne)' : '';
+}
 function roName(id){ var x = RO.staff.filter(function(s){ return s.id === id; })[0]; return x ? x.name : '?'; }
 function roDraw(d){
   RO = d;
-  var today = isoDay(Date.now()), active = d.staff.filter(function(x){ return x.active; });
+  var today = isoDay(Date.now()), active = d.staff.filter(function(x){ return x.active; }), WARN = roRest();
   var range = roDM(d.days[0]) + ' – ' + roDM(d.days[6]) + d.days[6].slice(0, 4) + '.';
   document.getElementById('ro-title').textContent = range;
   document.getElementById('ro-ptitle').textContent = 'Deveron · raspored ' + range + ' · šank i terasa';
@@ -390,14 +441,16 @@ function roDraw(d){
         var cls = !here.length && sh.required ? 'empty' : '';
         var chips = here.map(function(r){
           var off = roOff(r.staff, day), t = (r.start || r.end) ? ' <small>' + (r.start || sh.start) + '–' + (r.end || sh.end) + '</small>' : '';
-          return '<button class="chip' + (off ? ' bad' : '') + '" onclick="roOpen(' + r.id + ')">' + esc(roName(r.staff)) + t +
-            (off ? ' <small>⚠ ' + RO_LEAVE[off.kind] + '</small>' : '') + (r.note ? '<br><small>' + esc(r.note) + '</small>' : '') + '</button>';
+          var w = WARN[r.id] || [];
+          return '<button class="chip' + (off ? ' bad' : w.length ? ' warn' : '') + '" onclick="roOpen(' + r.id + ')">' + esc(roName(r.staff)) + t +
+            (off ? ' <small>⚠ ' + RO_LEAVE[off.kind] + '</small>' : '') + (r.note ? '<br><small>' + esc(r.note) + '</small>' : '') +
+            w.map(function(x){ return '<span class="w">⚠ ' + esc(x) + '</span>'; }).join('') + '</button>';
         }).join('');
         var busy = d.roster.filter(function(r){ return r.day === day; }).map(function(r){ return r.staff; });
         var opts = active.filter(function(x){ return here.every(function(r){ return r.staff !== x.id; }); })
           .sort(function(x, y){ return (x.area === a[0] || x.area === 'oboje' ? 0 : 1) - (y.area === a[0] || y.area === 'oboje' ? 0 : 1); })
           .map(function(x){
-            var off = roOff(x.id, day), note = off ? ' (' + RO_LEAVE[off.kind] + ')' : busy.indexOf(x.id) >= 0 ? ' (već radi taj dan)' : '';
+            var off = roOff(x.id, day), note = off ? ' (' + RO_LEAVE[off.kind] + ')' : (busy.indexOf(x.id) >= 0 ? ' (već radi taj dan)' : '') + roHint(x.id, day);
             return '<option value="' + x.id + '">' + esc(x.name) + note + '</option>';
           }).join('');
         h += '<td class="' + cls + '">' + chips + (opts ? '<select onchange="roAssign(this,\'' + day + '\',' + sh.id + ',\'' + a[0] + '\')"><option value="">＋ dodaj</option>' + opts + '</select>' : '') + '</td>';
@@ -413,8 +466,9 @@ function roDraw(d){
   document.getElementById('ro-hours').innerHTML = active.map(function(x){
     var hrs = d.hours[x.id] || 0, n = d.roster.filter(function(r){ return r.staff === x.id; }).length;
     var offDays = d.days.filter(function(day){ return roOff(x.id, day); }).length;
+    var nw = d.roster.filter(function(r){ return r.staff === x.id && WARN[r.id]; }).length;
     return '<tr><td>' + esc(x.name) + '</td><td>' + RO_AREA[x.area] + '</td><td class="num">' + n + '</td><td class="num ' + (hrs > 40 ? 'over' : '') + '">' + roHrs(hrs) +
-      '</td><td>' + (hrs > 40 ? '<span class="over">+' + roHrs(hrs - 40) + ' h prekovremeno</span>' : '') + (offDays ? ' 🌴 ' + offDays + ' d' : '') + '</td></tr>';
+      '</td><td>' + (hrs > 40 ? '<span class="over">+' + roHrs(hrs - 40) + ' h prekovremeno</span>' : '') + (offDays ? ' 🌴 ' + offDays + ' d' : '') + (nw ? ' <span style="color:#b26a00">⚠ odmor (' + nw + ')</span>' : '') + '</td></tr>';
   }).join('') || '<tr><td colspan="5" class="hint">Dodajte djelatnike ispod.</td></tr>';
   document.getElementById('lv-staff').innerHTML = active.map(function(x){ return '<option value="' + x.id + '">' + esc(x.name) + '</option>'; }).join('');
   if (!document.getElementById('lv-from').value) { document.getElementById('lv-from').value = d.days[0]; document.getElementById('lv-to').value = d.days[0]; }

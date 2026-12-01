@@ -55,6 +55,7 @@ U `/admin` → **HACCP**: pregled po razdoblju (tablica temperatura po danima s 
 `/admin` → **Raspored**: tjedan po smjenama (Jutro 08–15, Međusmjena 12–20, Večer 15–22; mijenja se ispod tablice) i mjestu (šank, terasa).
 - „＋ dodaj” u polju stavlja djelatnika u smjenu; dodir na ime → stvarno vrijeme (npr. ostao do 23:30), napomena ili uklanjanje.
 - Crveno: obavezna smjena bez ikoga ili djelatnik koji je taj dan slobodan / na godišnjem / bolovanju.
+- Narančasto: premalo odmora. Dan prije slobodnog dana radi se jutro, dan poslije popodne, tako da je oko slobodnog dana 48 sati odmora; između dvije smjene najmanje 12 sati. U popisu „＋ dodaj” uz ime piše „sutra slobodan → jutro” / „jučer slobodan → popodne”.
 - **Sati ovaj tjedan** po osobi; preko 40 sati označeno je kao prekovremeno.
 - **⧉ Kopiraj prošli tjedan** (preskače one koji su slobodni), **🖨 Ispis** za oglasnu ploču (A4 položeno).
 - Djelatnici na tabletu: **👥 Raspored** (samo pregled).

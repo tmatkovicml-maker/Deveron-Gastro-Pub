@@ -749,14 +749,18 @@ export class Orders extends DurableObject {
     const staff = this.sql.exec('SELECT * FROM staff ORDER BY active DESC, sort, name').toArray();
     const shifts = this.sql.exec('SELECT * FROM shifts ORDER BY sort, start').toArray();
     const roster = this.sql.exec('SELECT * FROM roster WHERE day >= ? AND day <= ? ORDER BY day, shift, area, id', days[0], days[6]).toArray();
-    const leave = this.sql.exec('SELECT * FROM leave WHERE day_to >= ? AND day_from <= ? ORDER BY day_from', days[0], days[6]).toArray();
+    // The days just before and after the week, for the rest checks around a day off (not counted in hours)
+    const from = addDays(days[0], -2), to = addDays(days[6], 2);
+    const edges = this.sql.exec('SELECT * FROM roster WHERE (day >= ? AND day < ?) OR (day > ? AND day <= ?) ORDER BY day',
+      from, days[0], days[6], to).toArray();
+    const leave = this.sql.exec('SELECT * FROM leave WHERE day_to >= ? AND day_from <= ? ORDER BY day_from', from, to).toArray();
     const byShift = Object.fromEntries(shifts.map(x => [x.id, x]));
     const hours = {};
     for (const r of roster) {
       const sh = byShift[r.shift];
       if (sh) hours[r.staff] = (hours[r.staff] || 0) + shiftHours(r.start || sh.start, r.end || sh.end);
     }
-    return { monday, days, staff, shifts, roster, leave, hours };
+    return { monday, days, staff, shifts, roster, edges, leave, hours };
   }
 
   assign(a) {
