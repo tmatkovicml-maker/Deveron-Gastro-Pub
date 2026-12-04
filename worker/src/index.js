@@ -419,7 +419,13 @@ export class Orders extends DurableObject {
     return Object.fromEntries(this.tables().map(t => [t.id, t.name]));
   }
 
-  saveTables(list) {
+  // base = the table ids the admin page loaded; if tables were added or removed since (another admin, a new
+  // version adding tables), saving that old copy would delete them, so it is refused
+  saveTables(list, base) {
+    if (Array.isArray(base)) {
+      const now = this.tables().map(t => t.id).sort((a, b) => a - b).join(',');
+      if (now !== base.map(Number).sort((a, b) => a - b).join(',')) return { error: 'changed', status: 409 };
+    }
     this.sql.exec('DELETE FROM tables');
     for (const t of list)
       this.sql.exec('INSERT INTO tables (id, name, area, x, y, seats) VALUES (?, ?, ?, ?, ?, ?)', t.id, t.name, t.area, t.x, t.y, t.seats);
@@ -1562,7 +1568,8 @@ export default {
         try { body = await request.json(); } catch { return json({ error: 'bad_json' }, 400); }
         const list = validTables(body);
         if (!list) return json({ error: 'invalid' }, 400);
-        return json(await store.saveTables(list));
+        const res = await store.saveTables(list, Array.isArray(body.base) ? body.base.slice(0, 400) : null);
+        return json(res, res.status || 200);
       }
       if (path === '/api/admin/haccp' && request.method === 'GET') {
         const from = url.searchParams.get('from'), to = url.searchParams.get('to');
