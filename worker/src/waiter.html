@@ -625,10 +625,10 @@ function closePick(){ document.getElementById('pick-sheet').hidden = true; PICK 
 function pickLoad(){
   if (PICK.phone){ PICK.day = document.getElementById('p-day').value; PICK.time = document.getElementById('p-time').value; }
   api('/api/reservations?day=' + PICK.day).then(function(d){
-    TABLES = d.tables; PICK.busy = {};
+    TABLES = d.tables; PICK.busy = {}; var hold = (d.hours || 2) * 60;
     d.reservations.forEach(function(r){
       if (r.id === PICK.id || r.day !== PICK.day || (r.status !== 'confirmed' && r.status !== 'arrived')) return;
-      if (Math.abs(hm2min(r.time) - hm2min(PICK.time)) < 120) r.tables.forEach(function(t){ PICK.busy[t] = r.time; });
+      if (Math.abs(hm2min(r.time) - hm2min(PICK.time)) < hold) r.tables.forEach(function(t){ PICK.busy[t] = r.time; });
     });
     if (!PICK.area || !TABLES.some(function(t){ return t.area === PICK.area; })) PICK.area = (TABLES[0] || {}).area || 'terasa';
     drawPick();

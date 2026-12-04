@@ -95,7 +95,8 @@ button.del{background:#fdecea;color:#b71c1c;border:none;padding:.35rem .6rem;bor
       <button id="tk-toggle" onclick="toggleTakeaway()">…</button>
     </div>
     <div class="box switch">
-      <div><b>Online rezervacije na webu</b><div class="muted" id="res-state">…</div></div>
+      <div><b>Online rezervacije na webu</b><div class="muted" id="res-state">…</div>
+        <div class="muted" style="margin-top:.3rem">Rezervacija drži stol <select id="res-hours" onchange="setResHours(this)"><option value="1.5">1,5 h</option><option value="2">2 h</option><option value="2.5">2,5 h</option><option value="3">3 h</option></select> – kad su u tom vremenu svi stolovi (u sali ili na terasi) rezervirani, taj se termin gostima ne nudi.</div></div>
       <button id="res-toggle" onclick="toggleRes()">…</button>
     </div>
     <div class="box">
@@ -675,6 +676,7 @@ function drawSwitch(){
   var rs = SET.reservations;
   document.getElementById('res-state').innerHTML = rs ? '<span style="color:var(--green);font-weight:bold">● Uključeno</span> – gumb „Rezerviraj” otvara naš obrazac, rezervacije stižu na tablet.'
     : '<span style="color:#b71c1c;font-weight:bold">● Isključeno</span> – gumb „Rezerviraj” vodi na resOS kao dosad.';
+  document.getElementById('res-hours').value = String(SET.res_hours || 2);
   var rb = document.getElementById('res-toggle');
   rb.textContent = rs ? '⏸ Isključi' : '▶ Uključi rezervacije'; rb.className = rs ? 'on' : 'off';
   var a = document.getElementById('ai-toggle');
@@ -720,6 +722,7 @@ function printReview(){
     'document.getElementById("g").innerHTML=c+c+c+c;setTimeout(function(){print()},500);<\/script></body></html>');
   w.document.close();
 }
+function setResHours(sel){ setSetting({res_hours: parseFloat(sel.value)}, sel); }
 function toggleRes(){ setSetting({res: !SET.reservations}, document.getElementById('res-toggle')); }
 function toggleAI(){ setSetting({ai: !SET.ai_switch}, document.getElementById('ai-toggle')); }
 
