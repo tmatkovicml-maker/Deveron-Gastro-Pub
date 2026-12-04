@@ -62,6 +62,8 @@ import { CODE_DAYS, KINDS, randomCode, normClubCode, shortDate, smsConfigured, s
 const SITE_ORIGINS = ['https://deveronpub.com', 'https://www.deveronpub.com'];
 // Terrace as in the till (x, y = centre in per cent of the floor plan); ids stay the QR numbers
 const DEFAULT_TABLES = [[1,"S-1",6.2,67.2],[2,"S-2",16.3,67.2],[3,"S-3",26.3,67.2],[4,"S-4",36.4,67.2],[5,"S-5",5.7,53.6],[6,"S-6",15.8,53.6],[7,"S-7",26,53.6],[8,"S-8",35.9,53.6],[9,"S-9",45.4,53.6],[10,"S-10",6.6,38.8],[11,"S-11",30.8,38.8],[12,"S-12",5.7,21.3],[13,"S-13",29.2,21.3],[14,"S-14",44,21.3],[15,"S-15",55.6,67.2],[16,"S-16",67.9,67.2],[17,"S-17",80.9,67.2],[18,"S-18",92.6,67.2],[19,"S-19",55.4,53.6],[20,"S-20",67.4,53.6],[21,"S-21",80.7,53.6],[22,"S-22",92.8,53.6],[23,"S-23",55.7,38.8],[24,"S-24",67.7,38.8],[25,"S-25",80.9,38.8],[26,"S-26",92.8,38.8],[27,"S-27",55.3,21.3],[28,"S-28",67.8,21.3],[29,"S-29",80.7,21.3],[30,"S-30",93.2,21.3],[31,"S-31",9.5,92.9],[32,"S-32",20.1,92.9],[33,"S-33",79,92.9],[34,"S-34",90.6,92.9],[35,"VATRA 1",17.8,38.8],[36,"VATRA 2",16,21.3],[37,"DINO 05",46.1,92.9]];
+// Indoor dining room as in the till (names without the waiters); added once, then edited in the admin page
+const DEFAULT_INDOOR = [["REGAL",8,8.4],["ZID 2",52.6,8],["IZLOG 1D",10.1,25.9],["ZID 1",54.7,25.9],["IZLOG 2D",55.9,42.1],["KUĆA",90.5,38],["ŠANK",91.1,53],["VITRINA",56.5,63.2],["IZLOG L2",19.8,67.7],["VELIKI",89.8,69.7],["ORMAR",57.4,77.4],["IZLOG L1",21.4,83.9],["IZLOG BOK",55.9,92],["NAŠ",92,87.1]];
 const AREAS = ['terasa', 'restoran'];
 // Online reservations: every 30 min from 12:00 to 21:30, up to 12 guests, 60 days ahead,
 // at least an hour in advance. Name and phone are removed 30 days after the visit.
@@ -194,6 +196,17 @@ export class Orders extends DurableObject {
     if (!this.sql.exec('SELECT COUNT(*) AS n FROM tables').one().n) {
       for (const [id, name, x, y] of DEFAULT_TABLES)
         this.sql.exec('INSERT INTO tables (id, name, area, x, y, seats) VALUES (?, ?, ?, ?, ?, 4)', id, name, 'terasa', x, y);
+    }
+    // Once: the indoor dining room, unless indoor tables were already made in the admin page.
+    // New ids continue after the highest one, so printed QR cards keep their numbers.
+    this.sql.exec("INSERT OR IGNORE INTO settings (k, v) VALUES ('tables_indoor', '0')");
+    if (this.sql.exec("SELECT v FROM settings WHERE k = 'tables_indoor'").one().v !== '1') {
+      if (!this.sql.exec("SELECT COUNT(*) AS n FROM tables WHERE area = 'restoran'").one().n) {
+        let id = this.sql.exec('SELECT COALESCE(MAX(id), 0) AS m FROM tables').one().m;
+        for (const [name, x, y] of DEFAULT_INDOOR)
+          this.sql.exec('INSERT INTO tables (id, name, area, x, y, seats) VALUES (?, ?, ?, ?, ?, 4)', ++id, name, 'restoran', x, y);
+      }
+      this.sql.exec("UPDATE settings SET v = '1' WHERE k = 'tables_indoor'");
     }
     this.sql.exec(`CREATE TABLE IF NOT EXISTS calls (
       id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL, tbl INTEGER NOT NULL,
