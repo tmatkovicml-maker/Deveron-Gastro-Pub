@@ -95,7 +95,8 @@ button.del{background:#fdecea;color:#b71c1c;border:none;padding:.35rem .6rem;bor
       <button id="tk-toggle" onclick="toggleTakeaway()">…</button>
     </div>
     <div class="box switch">
-      <div><b>Online rezervacije na webu</b><div class="muted" id="res-state">…</div></div>
+      <div><b>Online rezervacije na webu</b><div class="muted" id="res-state">…</div>
+        <div class="muted" style="margin-top:.3rem">Rezervacija drži stol <select id="res-hours" onchange="setResHours(this)"><option value="1.5">1,5 h</option><option value="2">2 h</option><option value="2.5">2,5 h</option><option value="3">3 h</option></select> – kad su u tom vremenu svi stolovi (u sali ili na terasi) rezervirani, taj se termin gostima ne nudi.</div></div>
       <button id="res-toggle" onclick="toggleRes()">…</button>
     </div>
     <div class="box">
@@ -550,8 +551,9 @@ function loadResv(from, to){
 // ---- floor plan editor ----
 var TBL = [], AREA = 'terasa', SEL = null, DIRTY = false, NAMES = {};
 function loadTables(){
-  api('/api/admin/tables').then(function(d){ TBL = d.tables; SEL = null; setDirty(false); drawTables(); drawEdit(); });
+  api('/api/admin/tables').then(function(d){ TBL = d.tables; T_BASE = d.tables.map(function(t){ return t.id; }); SEL = null; setDirty(false); drawTables(); drawEdit(); });
 }
+var T_BASE = [];
 function setDirty(v){ DIRTY = v; document.getElementById('t-dirty').textContent = v ? '● Nespremljene promjene' : ''; }
 function setArea(a){
   AREA = a; SEL = null;
@@ -562,7 +564,16 @@ function drawTables(){
   document.getElementById('floor').innerHTML = TBL.filter(function(t){ return t.area === AREA; }).map(function(t){
     return '<div class="et' + (SEL === t.id ? ' sel' : '') + '" data-id="' + t.id + '" style="left:' + t.x + '%;top:' + t.y + '%">' +
       esc(t.name) + '<small>' + t.seats + ' os.</small></div>';
-  }).join('') || '<p style="color:#fff;padding:1rem">Nema stolova. Dodajte ih gumbom „＋ Dodaj stol”.</p>';
+  }).join('') || '<p style="color:#fff;padding:1rem">Nema stolova. Dodajte ih gumbom „＋ Dodaj stol”.</p>' +
+    (AREA === 'restoran' ? '<p style="padding:0 1rem 1rem"><button onclick="addIndoor()" style="padding:.7rem 1rem;border:none;border-radius:8px;background:#c9a84c;color:#0a1628;font-weight:bold;font-size:1rem;cursor:pointer">↺ Postavi 14 stolova sale kao u blagajni</button></p>' : '');
+}
+// The indoor dining room as in the till (same list as DEFAULT_INDOOR in the Worker); ids continue after the highest
+var INDOOR = [["REGAL",8,8.4],["ZID 2",52.6,8],["IZLOG 1D",10.1,25.9],["ZID 1",54.7,25.9],["IZLOG 2D",55.9,42.1],["KUĆA",90.5,38],["ŠANK",91.1,53],["VITRINA",56.5,63.2],["IZLOG L2",19.8,67.7],["VELIKI",89.8,69.7],["ORMAR",57.4,77.4],["IZLOG L1",21.4,83.9],["IZLOG BOK",55.9,92],["NAŠ",92,87.1]];
+function addIndoor(){
+  var id = TBL.reduce(function(m, t){ return Math.max(m, t.id); }, 0), taken = TBL.map(function(t){ return t.name.toLowerCase(); });
+  INDOOR.forEach(function(t){ if (taken.indexOf(t[0].toLowerCase()) < 0) TBL.push({id: ++id, name: t[0], area: 'restoran', x: t[1], y: t[2], seats: 4}); });
+  SEL = null; setDirty(true); drawTables(); drawEdit();
+  alert('Stolovi sale su postavljeni. Pritisnite „✓ Spremi tlocrt” da se spreme.');
 }
 function byId(id){ return TBL.filter(function(t){ return t.id === id; })[0]; }
 function drawEdit(){
@@ -596,10 +607,13 @@ function saveTables(){
   if (TBL.some(function(t){ return !t.name.trim(); })) { alert('Svaki stol mora imati naziv.'); return; }
   if (names.some(function(n, i){ return names.indexOf(n) !== i; })) { alert('Dva stola imaju isti naziv.'); return; }
   fetch('/api/admin/tables', {method: 'POST', headers: {'X-Admin-Pin': PIN, 'Content-Type': 'application/json'},
-    body: JSON.stringify({tables: TBL.map(function(t){ return {id: t.id, name: t.name.trim(), area: t.area, x: t.x, y: t.y, seats: t.seats}; })})})
-    .then(function(r){ if (!r.ok) throw 0; return r.json(); })
-    .then(function(d){ TBL = d.tables; setDirty(false); drawTables(); alert('Tlocrt je spremljen.'); })
-    .catch(function(){ alert('Spremanje nije uspjelo. Provjerite internet i pokušajte ponovno.'); });
+    body: JSON.stringify({base: T_BASE, tables: TBL.map(function(t){ return {id: t.id, name: t.name.trim(), area: t.area, x: t.x, y: t.y, seats: t.seats}; })})})
+    .then(function(r){ if (r.status === 409) throw 'changed'; if (!r.ok) throw 0; return r.json(); })
+    .then(function(d){ TBL = d.tables; T_BASE = d.tables.map(function(t){ return t.id; }); setDirty(false); drawTables(); alert('Tlocrt je spremljen.'); })
+    .catch(function(e){
+      if (e === 'changed') { alert('Tlocrt je u međuvremenu promijenjen (npr. nova verzija ili druga administracija). Učitavam ga ponovno – ponovite svoje izmjene.'); loadTables(); }
+      else alert('Spremanje nije uspjelo. Provjerite internet i pokušajte ponovno.');
+    });
 }
 (function(){
   var floor = null, drag = null;
@@ -662,6 +676,7 @@ function drawSwitch(){
   var rs = SET.reservations;
   document.getElementById('res-state').innerHTML = rs ? '<span style="color:var(--green);font-weight:bold">● Uključeno</span> – gumb „Rezerviraj” otvara naš obrazac, rezervacije stižu na tablet.'
     : '<span style="color:#b71c1c;font-weight:bold">● Isključeno</span> – gumb „Rezerviraj” vodi na resOS kao dosad.';
+  document.getElementById('res-hours').value = String(SET.res_hours || 2);
   var rb = document.getElementById('res-toggle');
   rb.textContent = rs ? '⏸ Isključi' : '▶ Uključi rezervacije'; rb.className = rs ? 'on' : 'off';
   var a = document.getElementById('ai-toggle');
@@ -707,6 +722,7 @@ function printReview(){
     'document.getElementById("g").innerHTML=c+c+c+c;setTimeout(function(){print()},500);<\/script></body></html>');
   w.document.close();
 }
+function setResHours(sel){ setSetting({res_hours: parseFloat(sel.value)}, sel); }
 function toggleRes(){ setSetting({res: !SET.reservations}, document.getElementById('res-toggle')); }
 function toggleAI(){ setSetting({ai: !SET.ai_switch}, document.getElementById('ai-toggle')); }
 

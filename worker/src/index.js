@@ -69,6 +69,9 @@ const AREAS = ['terasa', 'restoran'];
 // at least an hour in advance. Name and phone are removed 30 days after the visit.
 const RES_FROM = 12 * 60, RES_UNTIL = 21 * 60 + 30, RES_STEP = 30, RES_MAX_GUESTS = 12, RES_DAYS = 60;
 const KEEP_RES_CONTACT_DAYS = 30;
+// A reservation holds its tables for res_hours (admin setting, default 2 h); a group needs one table per
+// RES_PER_TABLE guests. Online times with no free tables in the chosen area are not offered.
+const RES_PER_TABLE = 4, RES_HOURS_DEFAULT = '2';
 const HOUR = 3600 * 1000, DAY = 24 * HOUR;
 const KEEP_ORDERS = 365 * DAY, KEEP_CONTACT = 7 * DAY, KEEP_CARDS = 730 * DAY;
 // HACCP: records are kept 2 years. Starting list of devices (limits in °C, checks a day) and tasks,
@@ -183,7 +186,7 @@ export class Orders extends DurableObject {
     }
     // Settings changed from the admin page; takeaway starts paused until switched on
     this.sql.exec(`CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT)`);
-    this.sql.exec("INSERT OR IGNORE INTO settings (k, v) VALUES ('takeaway', '0'), ('ai', '1'), ('ai_day', ''), ('res', '0'), ('review', '')");
+    this.sql.exec("INSERT OR IGNORE INTO settings (k, v) VALUES ('takeaway', '0'), ('ai', '1'), ('ai_day', ''), ('res', '0'), ('review', ''), ('res_hours', '2')");
     this.sql.exec('CREATE TABLE IF NOT EXISTS soldout (name TEXT PRIMARY KEY, day TEXT NOT NULL)');
     this.sql.exec(`CREATE TABLE IF NOT EXISTS reservations (
       id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL, token TEXT NOT NULL, source TEXT NOT NULL,
@@ -348,8 +351,51 @@ export class Orders extends DurableObject {
     return { ...r, tables: ids, table_names: ids.map(i => names[i] || String(i)) };
   }
 
+  resMinutes() {
+    return Math.round((parseFloat(this.setting('res_hours')) || +RES_HOURS_DEFAULT) * 60);
+  }
+
+  // Free tables per area at a time of a day: tables of the area minus those held by reservations within
+  // res_hours. Reservations with tables count those; without, ceil(guests / 4) in their area (or anywhere).
+  resFree(day, time) {
+    const dur = this.resMinutes(), at = hm(time);
+    const total = {}, used = {};
+    for (const t of this.tables()) total[t.area] = (total[t.area] || 0) + 1;
+    const areaOf = Object.fromEntries(this.tables().map(t => [t.id, t.area]));
+    let any = 0;
+    const rows = this.sql.exec(`SELECT * FROM reservations WHERE day = ? AND status IN ('new', 'confirmed', 'arrived')`, day).toArray();
+    for (const r of rows) {
+      if (Math.abs(hm(r.time) - at) >= dur) continue;
+      const ids = JSON.parse(r.tables || '[]').filter(i => areaOf[i]);
+      if (ids.length) ids.forEach(i => { used[areaOf[i]] = (used[areaOf[i]] || 0) + 1; });
+      else if (total[r.area]) used[r.area] = (used[r.area] || 0) + Math.ceil(r.guests / RES_PER_TABLE);
+      else any += Math.ceil(r.guests / RES_PER_TABLE);
+    }
+    const free = {};
+    let all = 0;
+    for (const a of Object.keys(total)) { free[a] = total[a] - (used[a] || 0); all += free[a]; }
+    return { free, all: all - any };
+  }
+
+  resFits(day, time, guests, area) {
+    const need = Math.ceil(guests / RES_PER_TABLE), f = this.resFree(day, time);
+    return f.all >= need && (!area || f.free[area] === undefined || f.free[area] >= need);
+  }
+
+  // For the guest form: which times of a day still have room for this group, per area
+  resSlots(day, guests) {
+    const areas = [...new Set(this.tables().map(t => t.area))], slots = {};
+    for (let m = RES_FROM; m <= RES_UNTIL; m += RES_STEP) {
+      const time = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+      slots[time] = { any: this.resFits(day, time, guests, '') };
+      for (const a of areas) slots[time][a] = this.resFits(day, time, guests, a);
+    }
+    return { slots, hours: this.resMinutes() / 60 };
+  }
+
   addReservation(r, ip) {
     if (!this.resEnabled()) return { error: 'paused', status: 403 };
+    if (!this.resFits(r.day, r.time, r.guests, r.area)) return { error: 'full', status: 409 };
     const now = Date.now();
     this.cleanup(now);
     if (this.count('rp:' + r.phone, now - DAY) >= 3 || this.count('rip:' + ip, now - 10 * 60 * 1000) >= 10) return { error: 'too_many', status: 429 };
@@ -387,7 +433,7 @@ export class Orders extends DurableObject {
   reservations(day) {
     const rows = this.sql.exec(`SELECT * FROM reservations WHERE day = ? OR (status = 'new' AND day >= ?)
       ORDER BY day, time, id`, day, zagrebDay()).toArray();
-    return { reservations: rows.map(r => this.resRow(r)), tables: this.tables(), day };
+    return { reservations: rows.map(r => this.resRow(r)), tables: this.tables(), day, hours: this.resMinutes() / 60 };
   }
 
   setReservation(id, action, tables) {
@@ -419,7 +465,22 @@ export class Orders extends DurableObject {
     return Object.fromEntries(this.tables().map(t => [t.id, t.name]));
   }
 
-  saveTables(list) {
+  // base = the table ids the admin page loaded; if tables were added or removed since (another admin, a new
+  // version adding tables), saving that old copy would delete them, so it is refused
+  // Waiters may change only the number of seats, and only of indoor tables
+  setSeats(id, seats) {
+    const t = this.sql.exec('SELECT area FROM tables WHERE id = ?', id).toArray()[0];
+    if (!t) return { error: 'not_found', status: 404 };
+    if (t.area !== 'restoran') return { error: 'not_indoor', status: 403 };
+    this.sql.exec('UPDATE tables SET seats = ? WHERE id = ?', seats, id);
+    return { tables: this.tables() };
+  }
+
+  saveTables(list, base) {
+    if (Array.isArray(base)) {
+      const now = this.tables().map(t => t.id).sort((a, b) => a - b).join(',');
+      if (now !== base.map(Number).sort((a, b) => a - b).join(',')) return { error: 'changed', status: 409 };
+    }
     this.sql.exec('DELETE FROM tables');
     for (const t of list)
       this.sql.exec('INSERT INTO tables (id, name, area, x, y, seats) VALUES (?, ?, ?, ?, ?, ?)', t.id, t.name, t.area, t.x, t.y, t.seats);
@@ -514,7 +575,7 @@ export class Orders extends DurableObject {
   adminStatus() {
     const [day, n] = (this.setting('ai_day') || ':0').split(':');
     return { ...this.status(), ai_switch: this.setting('ai') === '1', ai_key: !!this.env.ANTHROPIC_API_KEY,
-      ai_today: day === new Date().toISOString().slice(0, 10) ? +n : 0, ai_limit: dailyLimit(this.env),
+      ai_today: day === new Date().toISOString().slice(0, 10) ? +n : 0, ai_limit: dailyLimit(this.env), res_hours: this.resMinutes() / 60,
       club_sms: smsConfigured(this.env), club_members: this.sql.exec('SELECT COUNT(*) AS n FROM club_members').one().n };
   }
 
@@ -523,6 +584,7 @@ export class Orders extends DurableObject {
     if (typeof s.ai === 'boolean') this.sql.exec("UPDATE settings SET v = ? WHERE k = 'ai'", s.ai ? '1' : '0');
     if (typeof s.res === 'boolean') this.sql.exec("UPDATE settings SET v = ? WHERE k = 'res'", s.res ? '1' : '0');
     if (typeof s.review === 'string') this.sql.exec("UPDATE settings SET v = ? WHERE k = 'review'", s.review);
+    if (typeof s.res_hours === 'number' && s.res_hours >= 1 && s.res_hours <= 4) this.sql.exec("UPDATE settings SET v = ? WHERE k = 'res_hours'", String(s.res_hours));
     return this.adminStatus();
   }
 
@@ -1165,6 +1227,7 @@ function shiftHours(start, end) {
   if (d <= 0) d += 24 * 60;
   return Math.round(d / 60 * 100) / 100;
 }
+const hm = t => +String(t).slice(0, 2) * 60 + +String(t).slice(3, 5);
 const isTime = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v || '');
 const mondayOf = v => periodStart('weekly', isDay(v) ? v : zagrebDay());
 
@@ -1312,6 +1375,12 @@ export default {
       if (!r) return json({ error: 'invalid' }, 400, c);
       const res = await store.addReservation(r, ip);
       return json(res, res.status || 200, c);
+    }
+
+    if (path === '/api/reservation/slots' && request.method === 'GET') {
+      const day = url.searchParams.get('day'), guests = parseInt(url.searchParams.get('guests'), 10);
+      if (!isDay(day) || !(guests >= 1 && guests <= RES_MAX_GUESTS)) return json({ error: 'invalid' }, 400, c);
+      return json(await store.resSlots(day, guests), 200, { ...c, 'Cache-Control': 'no-store' });
     }
 
     m = path.match(/^\/api\/reservation\/(\d+)$/);
@@ -1476,6 +1545,18 @@ export default {
       return json({ error: 'not_found' }, 404);
     }
 
+    m = path.match(/^\/api\/tables\/(\d+)\/seats$/);
+    if (m && request.method === 'POST') {
+      const err = pinError(request, env);
+      if (err) return json({ error: err }, 401);
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const seats = parseInt(body.seats, 10);
+      if (!(seats >= 1 && seats <= 30)) return json({ error: 'invalid' }, 400);
+      const res = await store.setSeats(+m[1], seats);
+      return json(res, res.status || 200);
+    }
+
     if (path === '/api/menu-names' && request.method === 'GET') {
       const err = pinError(request, env);
       if (err) return json({ error: err }, 401);
@@ -1562,7 +1643,8 @@ export default {
         try { body = await request.json(); } catch { return json({ error: 'bad_json' }, 400); }
         const list = validTables(body);
         if (!list) return json({ error: 'invalid' }, 400);
-        return json(await store.saveTables(list));
+        const res = await store.saveTables(list, Array.isArray(body.base) ? body.base.slice(0, 400) : null);
+        return json(res, res.status || 200);
       }
       if (path === '/api/admin/haccp' && request.method === 'GET') {
         const from = url.searchParams.get('from'), to = url.searchParams.get('to');
