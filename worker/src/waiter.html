@@ -176,10 +176,24 @@ header h1{font-size:1.2rem;letter-spacing:.12em;}
   </div>
 </div>
 <div id="rost" hidden style="padding:1rem"><!--ROSTER--></div>
+<div class="sheet" id="seat-sheet" hidden onclick="if(event.target===this)this.hidden=true" style="justify-content:center;align-items:center">
+  <div class="sheet-box" style="height:auto;width:min(360px,92vw);border-radius:14px;overflow:hidden">
+    <div class="sheet-head"><h2>🪑 <span id="seat-title"></span></h2><button onclick="document.getElementById('seat-sheet').hidden=true" aria-label="Zatvori">✕</button></div>
+    <div class="sheet-body" style="text-align:center;padding:1.2rem">
+      <p style="color:#555;margin-bottom:.8rem">Broj stolica za ovim stolom</p>
+      <div style="display:flex;align-items:center;justify-content:center;gap:1.2rem">
+        <button onclick="seatStep(-1)" style="width:64px;height:64px;font-size:2rem;border-radius:12px;border:1px solid #ccc;background:#fff;cursor:pointer">−</button>
+        <b id="seat-n" style="font-size:2.6rem;min-width:3rem">4</b>
+        <button onclick="seatStep(1)" style="width:64px;height:64px;font-size:2rem;border-radius:12px;border:1px solid #ccc;background:#fff;cursor:pointer">+</button>
+      </div>
+      <div class="btns"><button class="b-yes" style="background:#1b7f3b;color:#fff" onclick="saveSeats(this)">✓ Spremi</button></div>
+    </div>
+  </div>
+</div>
 <div id="plan" hidden>
   <div class="plan-tabs" id="plan-tabs"></div>
   <div class="floor" id="floor"></div>
-  <div class="plan-legend"><span>🟨 otvorena narudžba</span><span>🟥 poziv / račun</span><span>🟩 hrana gotova</span><span>🟦 rezervirano danas</span><span>Stolove i nazive mijenja administrator (Tlocrt).</span></div>
+  <div class="plan-legend"><span>🟨 otvorena narudžba</span><span>🟥 poziv / račun</span><span>🟩 hrana gotova</span><span>🟦 rezervirano danas</span><span>Sala: dodirnite stol za broj stolica.</span><span>Stolove i nazive mijenja administrator (Tlocrt).</span></div>
 </div>
 
 <div class="overlay" id="login">
@@ -460,10 +474,27 @@ function drawPlan(){
   document.getElementById('floor').innerHTML = TABLES.filter(function(t){ return t.area === AREA; }).map(function(t){
     var cls = calls[t.id] ? ' call' : food[t.id] ? ' food' : orders[t.id] ? ' order' : resv[t.id] ? ' res' : '';
     var r = resv[t.id];
-    return '<div class="ft' + cls + '" style="left:' + t.x + '%;top:' + t.y + '%">' + esc(t.name) +
+    return '<div class="ft' + cls + '" style="left:' + t.x + '%;top:' + t.y + '%' + (t.area === 'restoran' ? ';cursor:pointer" onclick="openSeats(' + t.id + ')' : '') + '">' + esc(t.name) +
       '<small>' + (calls[t.id] || '') + (orders[t.id] ? ' 🧾' + orders[t.id] : '') +
       (r ? ' 📅 ' + esc(r.time) + ' · ' + r.guests : ' ' + t.seats + ' os.') + '</small></div>';
   }).join('');
+}
+
+// Indoor tables: waiters change only the number of chairs (tap the table)
+var SEAT = null;
+function openSeats(id){
+  var t = TABLES.filter(function(x){ return x.id === id; })[0]; if (!t) return;
+  SEAT = {id: id, n: t.seats};
+  document.getElementById('seat-title').textContent = t.name;
+  document.getElementById('seat-n').textContent = SEAT.n;
+  document.getElementById('seat-sheet').hidden = false;
+}
+function seatStep(d){ SEAT.n = Math.max(1, Math.min(30, SEAT.n + d)); document.getElementById('seat-n').textContent = SEAT.n; }
+function saveSeats(btn){
+  btn.disabled = true;
+  api('/api/tables/' + SEAT.id + '/seats', {method: 'POST', body: JSON.stringify({seats: SEAT.n})}).then(function(d){
+    TABLES = d.tables; if (LAST) LAST.tables = d.tables; document.getElementById('seat-sheet').hidden = true; drawPlan();
+  }).catch(function(){ alert('Nije spremljeno — provjerite internet.'); }).then(function(){ btn.disabled = false; });
 }
 
 // ---- reservations ----

@@ -51,6 +51,9 @@ U `/admin` → **HACCP**: pregled po razdoblju (tablica temperatura po danima s 
 - **Tlocrt**: stolovi terase i restorana. Stol se povuče na novo mjesto, a dodirom mu se mijenja naziv, broj mjesta i prostor; tu se i dodaje ili briše. Broj u QR kodu (`?stol=12`) se ne mijenja, pa se QR kartice tiskaju samo za nove stolove (`deveronpub.com/qr.html` uvijek pokazuje trenutne nazive).
 - **Narudžbe za van na webu**: prekidač Pauziraj / Uključi (zadano pauzirano). Dok je pauzirano, gumb „Naruči za van" je skriven, a Worker odbija narudžbe za van.
 
+## Stolice u sali
+Konobari na tabletu (Tlocrt → Restoran) dodirom na stol mijenjaju samo broj stolica za tim stolom (`POST /api/tables/:id/seats`, samo stolovi u sali). Sve ostalo na tlocrtu mijenja administrator.
+
 ## Rezervacije: popunjenost
 Rezervacija drži stol 2 sata (`/admin` → Online rezervacije → „Rezervacija drži stol”, 1,5–3 h). Za svaki termin računa se koliko je stolova slobodno u sali i na terasi: rezervacije s dodijeljenim stolovima zauzimaju te stolove, one bez stolova jedan stol na svakih 4 osobe. Termin u kojem za tu grupu nema stola gostu se prikaže kao „popunjeno” i ne može se odabrati; ako se popuni dok gost ispunjava obrazac, slanje se odbije (409). Na tabletu se pri dodjeli stola isto razdoblje prikazuje kao zauzeto. Gosti bez rezervacije se ne broje – konobar i dalje može odbiti zahtjev.
 

@@ -467,6 +467,15 @@ export class Orders extends DurableObject {
 
   // base = the table ids the admin page loaded; if tables were added or removed since (another admin, a new
   // version adding tables), saving that old copy would delete them, so it is refused
+  // Waiters may change only the number of seats, and only of indoor tables
+  setSeats(id, seats) {
+    const t = this.sql.exec('SELECT area FROM tables WHERE id = ?', id).toArray()[0];
+    if (!t) return { error: 'not_found', status: 404 };
+    if (t.area !== 'restoran') return { error: 'not_indoor', status: 403 };
+    this.sql.exec('UPDATE tables SET seats = ? WHERE id = ?', seats, id);
+    return { tables: this.tables() };
+  }
+
   saveTables(list, base) {
     if (Array.isArray(base)) {
       const now = this.tables().map(t => t.id).sort((a, b) => a - b).join(',');
@@ -1534,6 +1543,18 @@ export default {
       m = path.match(/^\/api\/roster\/leave\/(\d+)$/);
       if (m && request.method === 'DELETE') return json(await store.deleteLeave(+m[1], mondayOf(url.searchParams.get('week'))));
       return json({ error: 'not_found' }, 404);
+    }
+
+    m = path.match(/^\/api\/tables\/(\d+)\/seats$/);
+    if (m && request.method === 'POST') {
+      const err = pinError(request, env);
+      if (err) return json({ error: err }, 401);
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const seats = parseInt(body.seats, 10);
+      if (!(seats >= 1 && seats <= 30)) return json({ error: 'invalid' }, 400);
+      const res = await store.setSeats(+m[1], seats);
+      return json(res, res.status || 200);
     }
 
     if (path === '/api/menu-names' && request.method === 'GET') {
