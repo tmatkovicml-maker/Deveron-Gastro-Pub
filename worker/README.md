@@ -81,6 +81,16 @@ SMS-ove šalje Android tablet sa SIM karticom:
 
 SMS-ovi idu od 09:00 do 20:30, do 40 svakih 15 minuta (Cloudflare cron u `wrangler.toml`); neuspjeli se pokušaju još dvaput. Odjava (poveznica u svakoj poruci) briše člana i njegove kodove. Član koji dvije godine ne dođe briše se automatski.
 
+## E-mail newsletter
+Gosti se prijavljuju sami (kvačica „Želim primati novosti e-mailom” na `klub.html` i u obrascu za rezervaciju; nije unaprijed označena). `/admin` → **Newsletter**: jedna rečenica → „✨ Claude složi e-mail” (HR i EN) → „📧 Pošalji probu meni” → „Pošalji svima”. E-mail ima zlatni logo (`brand/email-logo.png` na deveronpub.com), gumb „Rezerviraj stol”, jelovnik, adresu i poveznicu za odjavu (`klub.html?n=…`, briše adresu).
+
+Postavljanje (jednom):
+1. Besplatan račun na **brevo.com**. U Brevu potvrditi adresu pošiljatelja (Senders → npr. `info@deveronpub.com`; za bolju dostavu i domenu deveronpub.com – Brevo daje DNS zapise za GoDaddy).
+2. Brevo → SMTP & API → **API keys** → novi ključ.
+3. Cloudflare → Variables and Secrets: tajna `BREVO_API_KEY` i varijabla `NEWS_FROM` (potvrđena adresa). Neobavezno `NEWS_FROM_NAME` (zadano „Deveron Gastro Pub”) i `NEWS_DAILY` (zadano 280 – besplatni Brevo šalje do 300 dnevno).
+
+E-mailovi idu od 8 do 21 h, do 50 svakih 15 minuta i najviše `NEWS_DAILY` dnevno; ostatak ide sljedeći dan.
+
 ## AI asistent
 Gosti na webu (kartica „AI Chat") pitaju o jelima, vinima, alergenima i restoranu; odgovara Claude (Anthropic) na jeziku gosta, samo iz `menu.csv` i podataka o restoranu u `src/ai.js`.
 1. [console.anthropic.com](https://console.anthropic.com) → **API Keys** → **Create Key**. Ključ se nikome ne šalje.
@@ -108,6 +118,8 @@ Kartica „AI Chat" vidi se samo kad je ključ upisan i prekidač uključen. Ogr
 - `GET /api/club/code/:code`, `POST /api/club/code/:code/use` (zaglavlje `X-Waiter-Pin`)
 - `GET /api/reservation/slots?day=&guests=` → slobodni termini po prostoru (gosti)
 - `GET /api/roster?week=`, `POST /api/roster/assign|copy|staff|shifts|leave|:id`, `DELETE /api/roster/:id`, `DELETE /api/roster/leave/:id` (zaglavlje `X-Waiter-Pin` ili `X-Admin-Pin`)
+- `POST /api/news/join` {email, name, lang, source, consent}, `POST /api/news/out` {t} (gosti)
+- `GET /api/admin/news`, `POST /api/admin/news/owner|draft|test|send`, `DELETE /api/admin/news/subs/:id`
 - `GET /api/admin/club`, `POST /api/admin/club/settings|draft|campaign|test`, `DELETE /api/admin/club/members/:id`
 - `GET /api/admin/orders?from=&to=`, `GET /api/admin/haccp?from=&to=`, `POST /api/admin/haccp/points`, `GET /api/admin/cards`, `DELETE /api/admin/cards/:code`, `GET|POST /api/admin/settings`, `GET|POST /api/admin/tables` (zaglavlje `X-Admin-Pin`)
 

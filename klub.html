@@ -66,6 +66,8 @@ button.go:disabled{opacity:.6;}
       <label><span data-t="bday">Rođendan (nije obavezno)</span>
         <div class="bday"><select id="bd"></select><select id="bm"></select></div></label>
       <label class="consent"><input type="checkbox" id="consent" required/><span><span data-t="consent">Pristajem da mi Deveron šalje SMS poruke s kodovima za poklone i povremenim ponudama. Odjava je u svakoj poruci.</span> <a href="privacy.html#klub" target="_blank" data-t="privacy">Pravila privatnosti</a></span></label>
+      <label class="consent"><input type="checkbox" id="news" onchange="document.getElementById('email-row').hidden=!this.checked"/><span data-t="news">Želim primati Deveronove novosti i e-mailom (nije obavezno).</span></label>
+      <label id="email-row" hidden><span data-t="email">E-mail</span><input id="email" type="email" autocomplete="email" maxlength="120" placeholder="ime@primjer.hr"/></label>
       <button class="go" id="go" data-t="submit">Učlani me</button>
       <div class="msg" id="msg" hidden></div>
     </form>
@@ -87,7 +89,8 @@ var API = 'https://deveron-gastro-pub.t-matkovicml.workers.dev';
 var P = new URLSearchParams(location.search), REF = (P.get('r') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6), OUT = (P.get('o') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 var GIFT = null;
 var T = {
-  HR: {back: '← deveronpub.com', title: 'Deveron klub', lede: 'Za naše stalne goste – besplatno, samo uz vaš broj mobitela.',
+  HR: {news: 'Želim primati Deveronove novosti i e-mailom (nije obavezno).', email: 'E-mail', news_q: 'Želite li se odjaviti s Deveronovih novosti e-mailom? Vaša adresa bit će obrisana.', news_btn: 'Odjavi me s novosti', news_ok: '✓ Odjavljeni ste s novosti. Vaša e-mail adresa je obrisana.',
+    back: '← deveronpub.com', title: 'Deveron klub', lede: 'Za naše stalne goste – besplatno, samo uz vaš broj mobitela.',
     p1a: 'Poklon za sljedeći dolazak:', p1b: '– kod stiže SMS-om', p2a: 'Za rođendan', p2b: '– iznenađenje za vas i vaš stol',
     p3a: 'Dovedite prijatelja', p3b: '– oboje dobivate poklon', p4a: 'Ponude samo za članove', p4b: '– rijetko, nikad spam',
     invited: '👫 Pozvao vas je prijatelj – kad dođete, poklon dobivate i vi i on.', name: 'Ime', phone: 'Broj mobitela',
@@ -100,7 +103,8 @@ var T = {
     too_many: 'Previše pokušaja. Pokušajte malo kasnije.', paused: 'Deveron klub trenutno ne prima nove članove.', net: 'Nema veze. Pokušajte ponovno.',
     soon: 'Deveron klub uskoro kreće. Navratite ponovno!', out_q: 'Želite li se odjaviti iz Deveron kluba? Vaši podaci i kodovi bit će obrisani.',
     out_btn: 'Odjavi me', out_ok: '✓ Odjavljeni ste. Vaši podaci su obrisani i više vam ne šaljemo poruke.'},
-  EN: {back: '← deveronpub.com', title: 'Deveron club', lede: 'For our regulars – free, just with your mobile number.',
+  EN: {news: "I'd also like Deveron news by e-mail (optional).", email: 'E-mail', news_q: 'Unsubscribe from Deveron news by e-mail? Your address will be deleted.', news_btn: 'Unsubscribe from news', news_ok: '✓ You are unsubscribed. Your e-mail address has been deleted.',
+    back: '← deveronpub.com', title: 'Deveron club', lede: 'For our regulars – free, just with your mobile number.',
     p1a: 'A gift on your next visit:', p1b: '– your code comes by SMS', p2a: 'On your birthday', p2b: '– a treat for you and your table',
     p3a: 'Bring a friend', p3b: '– you both get a gift', p4a: 'Members-only offers', p4b: '– rarely, never spam',
     invited: '👫 A friend invited you – when you visit, you both get a gift.', name: 'Name', phone: 'Mobile number',
@@ -113,7 +117,8 @@ var T = {
     too_many: 'Too many attempts. Please try again later.', paused: 'The Deveron club is not taking new members right now.', net: 'No connection. Please try again.',
     soon: 'The Deveron club starts soon. Come back again!', out_q: 'Unsubscribe from the Deveron club? Your details and codes will be deleted.',
     out_btn: 'Unsubscribe', out_ok: '✓ You are unsubscribed. Your details are deleted and we will not message you again.'},
-  DE: {back: '← deveronpub.com', title: 'Deveron Club', lede: 'Für unsere Stammgäste – kostenlos, nur mit Ihrer Handynummer.',
+  DE: {news: 'Ich möchte Deveron-Neuigkeiten auch per E-Mail (freiwillig).', email: 'E-Mail', news_q: 'Von den Deveron-Neuigkeiten per E-Mail abmelden? Ihre Adresse wird gelöscht.', news_btn: 'Von Neuigkeiten abmelden', news_ok: '✓ Sie sind abgemeldet. Ihre E-Mail-Adresse wurde gelöscht.',
+    back: '← deveronpub.com', title: 'Deveron Club', lede: 'Für unsere Stammgäste – kostenlos, nur mit Ihrer Handynummer.',
     p1a: 'Ein Geschenk beim nächsten Besuch:', p1b: '– der Code kommt per SMS', p2a: 'Zum Geburtstag', p2b: '– eine Überraschung für Sie und Ihren Tisch',
     p3a: 'Bringen Sie Freunde mit', p3b: '– Sie beide erhalten ein Geschenk', p4a: 'Angebote nur für Mitglieder', p4b: '– selten, nie Spam',
     invited: '👫 Ein Freund hat Sie eingeladen – bei Ihrem Besuch erhalten Sie beide ein Geschenk.', name: 'Vorname', phone: 'Handynummer',
@@ -126,7 +131,8 @@ var T = {
     too_many: 'Zu viele Versuche. Bitte später erneut versuchen.', paused: 'Der Deveron Club nimmt derzeit keine neuen Mitglieder auf.', net: 'Keine Verbindung. Bitte erneut versuchen.',
     soon: 'Der Deveron Club startet bald. Schauen Sie wieder vorbei!', out_q: 'Vom Deveron Club abmelden? Ihre Daten und Codes werden gelöscht.',
     out_btn: 'Abmelden', out_ok: '✓ Sie sind abgemeldet. Ihre Daten sind gelöscht, wir senden Ihnen keine Nachrichten mehr.'},
-  IT: {back: '← deveronpub.com', title: 'Deveron club', lede: 'Per i nostri clienti abituali – gratis, basta il vostro numero di cellulare.',
+  IT: {news: 'Desidero ricevere le novità del Deveron anche via e-mail (facoltativo).', email: 'E-mail', news_q: 'Cancellarsi dalle novità del Deveron via e-mail? Il vostro indirizzo sarà eliminato.', news_btn: 'Cancellami dalle novità', news_ok: '✓ Cancellazione avvenuta. Il vostro indirizzo e-mail è stato eliminato.',
+    back: '← deveronpub.com', title: 'Deveron club', lede: 'Per i nostri clienti abituali – gratis, basta il vostro numero di cellulare.',
     p1a: 'Un regalo alla prossima visita:', p1b: '– il codice arriva via SMS', p2a: 'Per il compleanno', p2b: '– una sorpresa per voi e il vostro tavolo',
     p3a: 'Portate un amico', p3b: '– un regalo per entrambi', p4a: 'Offerte solo per i soci', p4b: '– raramente, mai spam',
     invited: '👫 Vi ha invitato un amico – quando venite, il regalo è per entrambi.', name: 'Nome', phone: 'Numero di cellulare',
@@ -171,6 +177,10 @@ function join(ev){
     .then(function(r){ return r.json(); }).then(function(r){
       if (r.ok) {
         msg('msg', t(r.already ? 'already' : 'ok'), true);
+        var em = document.getElementById('email').value.trim();
+        if (document.getElementById('news').checked && em)
+          fetch(API + '/api/news/join', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
+            email: em, name: document.getElementById('name').value, lang: L, source: 'klub', consent: true})}).catch(function(){});
         document.querySelectorAll('#form label, #go').forEach(function(e){ e.hidden = true; });
       } else msg('msg', t(r.error) || t('invalid'), false);
     }).catch(function(){ msg('msg', t('net'), false); })
@@ -178,13 +188,19 @@ function join(ev){
 }
 function leave(){
   var b = document.getElementById('out-btn'); b.disabled = true;
-  fetch(API + '/api/club/out', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({t: OUT})})
-    .then(function(r){ return r.json(); }).then(function(){ b.hidden = true; msg('out-msg', t('out_ok'), true); })
+  fetch(API + (NOUT ? '/api/news/out' : '/api/club/out'), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({t: NOUT || OUT})})
+    .then(function(r){ return r.json(); }).then(function(){ b.hidden = true; msg('out-msg', t(NOUT ? 'news_ok' : 'out_ok'), true); })
     .catch(function(){ b.disabled = false; msg('out-msg', t('net'), false); });
 }
 
 setLang(L);
-if (OUT) { document.getElementById('join').hidden = true; document.getElementById('out').hidden = false; }
+// ?n=… is the unsubscribe link of the e-mail newsletter, ?o=… the one of the club SMS
+var NOUT = (P.get('n') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+if (NOUT) {
+  document.getElementById('join').hidden = true; document.getElementById('out').hidden = false;
+  document.querySelector('#out [data-t=out_q]').setAttribute('data-t', 'news_q'); document.getElementById('out-btn').setAttribute('data-t', 'news_btn'); setLang(L);
+}
+else if (OUT) { document.getElementById('join').hidden = true; document.getElementById('out').hidden = false; }
 else {
   if (REF) document.getElementById('invite').hidden = false;
   fetch(API + '/api/status').then(function(r){ return r.json(); }).then(function(s){

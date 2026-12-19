@@ -190,3 +190,39 @@ ${RESTAURANT}`,
   if (response.stop_reason === 'refusal') return '';
   return response.content.filter(b => b.type === 'text').map(b => b.text).join('').trim().slice(0, 320);
 }
+
+// E-mail newsletter: the owner writes one line, Claude drafts the subject and a short e-mail.
+// Returns {subject, body}; the body is plain paragraphs separated by blank lines (news.js adds the layout).
+export async function draftNewsletter(env, line, language) {
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  const model = env.AI_MODEL || DEFAULT_MODEL;
+  const params = {
+    model,
+    max_tokens: 2000,
+    system: `You write the e-mail newsletter of Deveron Gastro Pub in Mali Lošinj, Croatia, for guests who signed up for news.
+Write in ${language}. Warm, short and concrete: 2 to 4 short paragraphs, plain text, no Markdown, no emojis, no greeting placeholders like [Name].
+Use only the facts the owner gives and the restaurant facts below; never invent dishes, prices, dates, discounts or events.
+Do not add a sign-off with a phone number or address – the e-mail template adds the booking button, phone and address.
+Reply in exactly this form:
+SUBJECT: <subject line, at most 60 characters>
+
+<body paragraphs separated by one blank line>
+
+# Restaurant
+${RESTAURANT}`,
+    messages: [{ role: 'user', content: `The owner's news: ${line}` }],
+  };
+  let response;
+  if (/opus-5|fable/.test(model)) {
+    response = await client.beta.messages.create({
+      ...params, output_config: { effort: 'low' },
+      betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+    });
+  } else {
+    response = await client.messages.create(params);
+  }
+  if (response.stop_reason === 'refusal') return { subject: '', body: '' };
+  const text = response.content.filter(b => b.type === 'text').map(b => b.text).join('').trim();
+  const m = text.match(/^SUBJECT:\s*(.+)\n+([\s\S]*)$/i);
+  return m ? { subject: m[1].trim().slice(0, 150), body: m[2].trim().slice(0, 4000) } : { subject: '', body: text.slice(0, 4000) };
+}
