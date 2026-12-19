@@ -1,0 +1,17 @@
+DEVERON – LOGO
+
+Zlatna boja: #C9A84C (ista kao na stranici deveronpub.com i dosadašnjim objavama)
+Tamnoplava podloga: #0A1628
+
+Datoteke:
+- Deveron_logo_zlatni.svg / _crni.svg / _bijeli.svg   → vektor, bilo koja veličina (za tisak i dizajn)
+- Deveron_logo_zlatni_prozirno.png                    → zlatni logo bez pozadine, 3000 px
+- Deveron_logo_crni_prozirno.png / _bijeli_prozirno.png → isto, crni i bijeli
+- Deveron_logo_zlatni_na_tamnom.jpg                   → zlatni na tamnoplavom (kao na vizualima), 3000 px
+- Deveron_logo_zlatni_na_bijelom.jpg                  → zlatni na bijelom, 3000 px
+- Deveron_logo_crni_na_bijelom.jpg                    → crni na bijelom, 3000 px
+- Deveron_profilna_1080.jpg                           → kvadrat 1080 × 1080 za profilnu sliku (Instagram / Facebook)
+
+Napomena: logo je pretvoren u vektor iz postojeće slike visoke 512 px. Brod i natpis „Deveron"
+su vjerno prerisani; red „PUB • MALI LOŠINJ" ispisan je fontom Oswald jer je u izvornoj slici bio premalen.
+Ako postoji originalna datoteka loga od dizajnera, za tisak je ona najbolja.

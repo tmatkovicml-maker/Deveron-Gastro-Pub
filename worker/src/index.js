@@ -56,7 +56,8 @@ import ADMIN_PAGE from './admin.html';
 import KITCHEN_PAGE from './kitchen.html';
 import HACCP_PAGE from './haccp.html';
 import ROSTER_UI from './roster.html';
-import { askClaude, validChat, menuNames, draftOffer } from './ai.js';
+import { askClaude, validChat, menuNames, draftOffer, draftNewsletter } from './ai.js';
+import { newsConfigured, newsDaily, newsLang, validEmail, newsHtml, newsText, sendEmail } from './news.js';
 import { CODE_DAYS, KINDS, randomCode, normClubCode, shortDate, smsConfigured, sendSms, smsLang, codeSms, offerFooter, inviteLink } from './club.js';
 
 const SITE_ORIGINS = ['https://deveronpub.com', 'https://www.deveronpub.com'];
@@ -257,6 +258,15 @@ export class Orders extends DurableObject {
     this.sql.exec('CREATE INDEX IF NOT EXISTS roster_day ON roster (day)');
     this.sql.exec(`CREATE TABLE IF NOT EXISTS leave (
       id INTEGER PRIMARY KEY AUTOINCREMENT, staff INTEGER NOT NULL, day_from TEXT NOT NULL, day_to TEXT NOT NULL, kind TEXT NOT NULL)`);
+    // E-mail newsletter (see news.js): subscribers who ticked the consent box, and the send queue
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS news_subs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL, email TEXT NOT NULL UNIQUE, name TEXT,
+      lang TEXT, source TEXT, token TEXT NOT NULL)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS news_queue (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL, sub INTEGER, email TEXT NOT NULL, subject TEXT NOT NULL,
+      html TEXT NOT NULL, text TEXT NOT NULL, token TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'news',
+      status TEXT NOT NULL DEFAULT 'queued', tries INTEGER NOT NULL DEFAULT 0, tried INTEGER, sent INTEGER, error TEXT)`);
+    this.sql.exec("INSERT OR IGNORE INTO settings (k, v) VALUES ('news_owner', ''), ('news_day', '')");
     this.sql.exec(`INSERT OR IGNORE INTO settings (k, v) VALUES ('club', '0'), ('club_gifts', '{}'), ('club_owner', ''),
       ('club_daily', ''), ('club_monday', '')`);
   }
@@ -273,6 +283,7 @@ export class Orders extends DurableObject {
     this.sql.exec("UPDATE reservations SET name = '', phone = '' WHERE day < ? AND phone != ''", addDays(zagrebDay(), -KEEP_RES_CONTACT_DAYS));
     this.sql.exec('DELETE FROM haccp_log WHERE created < ?', now - KEEP_HACCP);
     this.sql.exec('DELETE FROM club_msgs WHERE created < ?', now - KEEP_CLUB_MSGS);
+    this.sql.exec("DELETE FROM news_queue WHERE created < ? AND status IN ('sent', 'failed')", now - KEEP_CLUB_MSGS);
     this.sql.exec('DELETE FROM club_members WHERE COALESCE(last_visit, created) < ?', now - KEEP_CLUB);
     this.sql.exec('DELETE FROM club_codes WHERE expires < ? OR member NOT IN (SELECT id FROM club_members)', now - 90 * DAY);
   }
@@ -738,7 +749,8 @@ export class Orders extends DurableObject {
       this.sql.exec("UPDATE settings SET v = ? WHERE k = 'club_monday'", today);
       this.clubMonday();
     }
-    return this.clubFlush();
+    const club = await this.clubFlush();
+    return { club, news: await this.newsFlush() };
   }
 
   // Sends waiting messages through the SMS gateway (daytime only unless forced); each is tried three times
@@ -911,6 +923,113 @@ export class Orders extends DurableObject {
   deleteLeave(id, monday) {
     this.sql.exec('DELETE FROM leave WHERE id = ?', id);
     return this.week(monday);
+  }
+
+  // ---- e-mail newsletter ----
+  newsJoin(r, ip) {
+    const now = Date.now();
+    this.cleanup(now);
+    if (this.count('nj:' + ip, now - 10 * 60 * 1000) >= 10) return { error: 'too_many', status: 429 };
+    this.sql.exec('INSERT INTO limits (k, at) VALUES (?, ?)', 'nj:' + ip, now);
+    const old = this.sql.exec('SELECT id FROM news_subs WHERE email = ?', r.email).toArray()[0];
+    if (old) {
+      this.sql.exec('UPDATE news_subs SET name = COALESCE(NULLIF(?, \'\'), name), lang = COALESCE(NULLIF(?, \'\'), lang) WHERE id = ?', r.name, r.lang, old.id);
+      return { ok: true, already: true };
+    }
+    this.sql.exec('INSERT INTO news_subs (created, email, name, lang, source, token) VALUES (?, ?, ?, ?, ?, ?)',
+      now, r.email, r.name, r.lang, r.source, randomCode(10));
+    return { ok: true };
+  }
+
+  // Unsubscribe link in every e-mail: the address and its unsent e-mails are deleted
+  newsOut(token) {
+    const sub = this.sql.exec('SELECT id FROM news_subs WHERE token = ?', token).toArray()[0];
+    if (sub) this.newsDelete(sub.id);
+    return { ok: true };
+  }
+
+  newsDelete(id) {
+    this.sql.exec("DELETE FROM news_queue WHERE sub = ? AND status IN ('queued', 'sending')", id);
+    this.sql.exec('DELETE FROM news_subs WHERE id = ?', id);
+    return { ok: true };
+  }
+
+  newsQueue(sub, email, lang, token, subject, body, kind) {
+    this.sql.exec('INSERT INTO news_queue (created, sub, email, subject, html, text, token, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      Date.now(), sub, email, subject, newsHtml(lang, subject, body, token), newsText(lang, subject, body, token), token, kind);
+  }
+
+  // A newsletter to every subscriber, Croatian or English depending on the subscriber
+  newsCampaign(c) {
+    const subs = this.sql.exec('SELECT * FROM news_subs').toArray();
+    for (const x of subs) {
+      const v = newsLang(x.lang) === 'hr' || !c.en.subject ? c.hr : c.en;
+      this.newsQueue(x.id, x.email, newsLang(x.lang) === 'hr' || !c.en.subject ? 'HR' : 'EN', x.token, v.subject, v.body, 'news');
+    }
+    return { queued: subs.length };
+  }
+
+  // Preview to the owner's address, sent straight away
+  async newsTest(c) {
+    const owner = this.setting('news_owner');
+    if (!owner) return { error: 'no_owner', status: 400 };
+    if (!newsConfigured(this.env)) return { error: 'no_email', status: 400 };
+    this.newsQueue(null, owner, 'HR', 'TEST', '[PROBA] ' + c.hr.subject, c.hr.body, 'test');
+    const id = this.sql.exec('SELECT MAX(id) AS id FROM news_queue').one().id;
+    await this.newsFlush(true);
+    return this.sql.exec('SELECT status AS state, error FROM news_queue WHERE id = ?', id).one();
+  }
+
+  // Sends waiting e-mails within the daily limit of the free Brevo plan; each is tried three times
+  async newsFlush(force = false) {
+    if (!newsConfigured(this.env)) return { sent: 0, reason: 'no_email' };
+    const z = zagrebNow(), today = zagrebDay();
+    if (!force && (z.min < 8 * 60 || z.min > 21 * 60)) return { sent: 0, reason: 'night' };
+    const [d, n] = (this.setting('news_day') || ':0').split(':');
+    let used = d === today ? +n : 0;
+    const room = Math.min(50, newsDaily(this.env) - used);
+    if (room <= 0) return { sent: 0, reason: 'daily_limit' };
+    const now = Date.now();
+    this.sql.exec("UPDATE news_queue SET status = 'queued' WHERE status = 'sending' AND tried < ?", now - 10 * 60 * 1000);
+    const rows = this.sql.exec(`SELECT * FROM news_queue WHERE status = 'queued' ORDER BY kind = 'test' DESC, id LIMIT ?`, room).toArray();
+    for (const r of rows) this.sql.exec("UPDATE news_queue SET status = 'sending', tried = ? WHERE id = ?", now, r.id);
+    let sent = 0;
+    for (const r of rows) {
+      try {
+        await sendEmail(this.env, r.email, r.subject, r.html, r.text, r.token);
+        this.sql.exec("UPDATE news_queue SET status = 'sent', sent = ?, error = NULL WHERE id = ?", Date.now(), r.id);
+        sent++;
+      } catch (e) {
+        const tries = r.tries + 1;
+        this.sql.exec('UPDATE news_queue SET status = ?, tries = ?, error = ? WHERE id = ?',
+          tries >= 3 ? 'failed' : 'queued', tries, String(e?.message || e).slice(0, 300), r.id);
+      }
+    }
+    this.sql.exec("UPDATE settings SET v = ? WHERE k = 'news_day'", today + ':' + (used + rows.length));
+    return { sent, of: rows.length };
+  }
+
+  adminNews() {
+    const now = Date.now(), n = (q, ...a) => this.sql.exec(q, ...a).one().n;
+    const [d, c] = (this.setting('news_day') || ':0').split(':');
+    return {
+      configured: newsConfigured(this.env), owner: this.setting('news_owner'), daily: newsDaily(this.env),
+      today: d === zagrebDay() ? +c : 0,
+      stats: {
+        subs: n('SELECT COUNT(*) AS n FROM news_subs'), new30: n('SELECT COUNT(*) AS n FROM news_subs WHERE created >= ?', now - 30 * DAY),
+        queued: n("SELECT COUNT(*) AS n FROM news_queue WHERE status IN ('queued', 'sending')"),
+        failed: n("SELECT COUNT(*) AS n FROM news_queue WHERE status = 'failed' AND created >= ?", now - 30 * DAY),
+      },
+      subs: this.sql.exec('SELECT id, created, email, name, lang, source FROM news_subs ORDER BY id DESC').toArray(),
+      sends: this.sql.exec(`SELECT subject, kind, MIN(created) AS created, COUNT(*) AS total, SUM(status = 'sent') AS sent,
+        SUM(status IN ('queued', 'sending')) AS waiting, SUM(status = 'failed') AS failed, MAX(error) AS error
+        FROM news_queue GROUP BY subject, kind ORDER BY created DESC LIMIT 20`).toArray(),
+    };
+  }
+
+  setNewsOwner(email) {
+    this.sql.exec("UPDATE settings SET v = ? WHERE k = 'news_owner'", email);
+    return this.adminNews();
   }
 
   card(code) {
@@ -1407,6 +1526,22 @@ export default {
       return json(res, res.status || 200, c);
     }
 
+    if (path === '/api/news/join' && request.method === 'POST') {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const email = validEmail(body.email);
+      if (!email || body.consent !== true) return json({ error: 'invalid' }, 400, c);
+      const source = ['klub', 'rezervacija', 'web'].includes(body.source) ? body.source : 'web';
+      return json(await store.newsJoin({ email, name: str(body.name, 60), lang: str(body.lang, 4).toUpperCase(), source }, ip), 200, c);
+    }
+
+    if (path === '/api/news/out' && request.method === 'POST') {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const t = str(body.t, 10).toUpperCase();
+      return json(/^[A-Z0-9]{10}$/.test(t) ? await store.newsOut(t) : { ok: true }, 200, c);
+    }
+
     if (path === '/api/club/out' && request.method === 'POST') {
       let body = {};
       try { body = await request.json(); } catch {}
@@ -1658,6 +1793,42 @@ export default {
         if (!list) return json({ error: 'invalid' }, 400);
         return json(await store.saveHaccpPoints(list));
       }
+      if (path === '/api/admin/news' && request.method === 'GET') return json(await store.adminNews());
+      if (path === '/api/admin/news/owner' && request.method === 'POST') {
+        let body = {};
+        try { body = await request.json(); } catch {}
+        const email = str(body.email, 120) ? validEmail(body.email) : '';
+        if (str(body.email, 120) && !email) return json({ error: 'invalid' }, 400);
+        return json(await store.setNewsOwner(email));
+      }
+      if (path === '/api/admin/news/draft' && request.method === 'POST') {
+        if (!env.ANTHROPIC_API_KEY) return json({ error: 'ai_off' }, 503);
+        let body = {};
+        try { body = await request.json(); } catch {}
+        const line = str(body.line, 500);
+        if (!line) return json({ error: 'invalid' }, 400);
+        try {
+          const [hr, en] = await Promise.all([draftNewsletter(env, line, 'Croatian'), draftNewsletter(env, line, 'English')]);
+          return json({ hr, en });
+        } catch (e) {
+          console.error('AI newsletter error', e?.status, e?.message);
+          return json({ error: 'ai_error' }, 502);
+        }
+      }
+      if ((path === '/api/admin/news/send' || path === '/api/admin/news/test') && request.method === 'POST') {
+        let body = {};
+        try { body = await request.json(); } catch {}
+        const part = x => ({ subject: str(x?.subject, 150), body: str(x?.body, 4000) });
+        const msg = { hr: part(body.hr), en: part(body.en) };
+        if (!msg.hr.subject || !msg.hr.body) return json({ error: 'invalid' }, 400);
+        if (path.endsWith('/test')) { const res = await store.newsTest(msg); return json(res, res.status || 200); }
+        const res = await store.newsCampaign(msg);
+        ctx.waitUntil(store.newsFlush());
+        return json(res);
+      }
+      m = path.match(/^\/api\/admin\/news\/subs\/(\d+)$/);
+      if (m && request.method === 'DELETE') return json(await store.newsDelete(+m[1]));
+
       if (path === '/api/admin/club' && request.method === 'GET') {
         return json(await store.adminClub());
       }

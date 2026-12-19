@@ -85,7 +85,7 @@ button.del{background:#fdecea;color:#b71c1c;border:none;padding:.35rem .6rem;bor
 <body>
 <header>
   <h1>DEVERON · ADMINISTRACIJA</h1>
-  <nav><button id="nav-o" class="on" onclick="tab('o')">Narudžbe</button><button id="nav-c" onclick="tab('c')">Loyalty kartice</button><button id="nav-r" onclick="tab('r')">Rezervacije</button><button id="nav-t" onclick="tab('t')">Tlocrt</button><button id="nav-h" onclick="tab('h')">HACCP</button><button id="nav-k" onclick="tab('k')">Klub</button><button id="nav-s" onclick="tab('s')">Raspored</button><button onclick="logout()">Odjava</button></nav>
+  <nav><button id="nav-o" class="on" onclick="tab('o')">Narudžbe</button><button id="nav-c" onclick="tab('c')">Loyalty kartice</button><button id="nav-r" onclick="tab('r')">Rezervacije</button><button id="nav-t" onclick="tab('t')">Tlocrt</button><button id="nav-h" onclick="tab('h')">HACCP</button><button id="nav-k" onclick="tab('k')">Klub</button><button id="nav-s" onclick="tab('s')">Raspored</button><button id="nav-n" onclick="tab('n')">Newsletter</button><button onclick="logout()">Odjava</button></nav>
 </header>
 
 <main>
@@ -202,6 +202,32 @@ button.del{background:#fdecea;color:#b71c1c;border:none;padding:.35rem .6rem;bor
 
   <section id="tab-s" hidden><!--ROSTER--></section>
 
+  <section id="tab-n" hidden>
+    <div class="box">
+      <div class="tools"><b>📧 E-mail newsletter</b><span class="sep"></span><span id="n-cfg"></span><span class="right hint" id="n-today"></span></div>
+      <p class="hint" style="margin-top:.6rem">Gosti se prijavljuju sami: kvačica „Želim primati novosti e-mailom” na stranici kluba i u rezervaciji. Svaki e-mail ima poveznicu za odjavu, a odjava briše adresu.</p>
+    </div>
+    <div class="box stats" id="n-stats"></div>
+    <div class="box">
+      <h3 style="margin-bottom:.6rem">✍️ Novi newsletter</h3>
+      <div class="tools"><input id="n-line" placeholder="npr. Silvestrovo 31.12., dvije večere 18–21 i 21–24, rezervirajte na vrijeme" style="flex:1;min-width:18rem"/><button onclick="newsDraft(this)">✨ Claude složi e-mail</button></div>
+      <div class="two" style="margin-top:.8rem">
+        <div><b>Hrvatski</b><input id="n-hr-s" placeholder="Naslov e-maila" maxlength="150" style="width:100%;margin:.4rem 0;padding:.5rem;border:1px solid #ccc;border-radius:8px"/>
+          <textarea id="n-hr-b" rows="9" maxlength="4000" placeholder="Tekst – odlomke odvojite praznim retkom" style="width:100%;padding:.5rem;border:1px solid #ccc;border-radius:8px"></textarea></div>
+        <div><b>Engleski</b> <small class="hint">(strani gosti; prazno = svi dobiju hrvatski)</small><input id="n-en-s" placeholder="Subject" maxlength="150" style="width:100%;margin:.4rem 0;padding:.5rem;border:1px solid #ccc;border-radius:8px"/>
+          <textarea id="n-en-b" rows="9" maxlength="4000" style="width:100%;padding:.5rem;border:1px solid #ccc;border-radius:8px"></textarea></div>
+      </div>
+      <div class="tools" style="margin-top:.6rem">
+        <label>Moj e-mail za probu: <input id="n-owner" placeholder="vi@primjer.hr" style="width:14rem"/></label><button onclick="newsOwner()">Spremi</button>
+        <button onclick="newsTest(this)">📧 Pošalji probu meni</button>
+        <button id="n-send" onclick="newsSend(this)" style="background:var(--green);color:#fff">Pošalji svima</button>
+      </div>
+      <p class="hint" style="margin-top:.4rem">E-mail dobije zlatni logo, gumb „Rezerviraj stol”, poveznicu na jelovnik, adresu i odjavu. Prvo pošaljite probu sebi.</p>
+    </div>
+    <div class="box wrap"><h3 style="margin-bottom:.6rem">📬 Poslano</h3><table><thead><tr><th>Datum</th><th>Naslov</th><th class="num">Poslano</th><th class="num">Čeka</th><th class="num">Neuspjelo</th></tr></thead><tbody id="n-sends"></tbody></table></div>
+    <div class="box wrap"><h3 style="margin-bottom:.6rem">👥 Pretplatnici</h3><table><thead><tr><th>E-mail</th><th>Ime</th><th>Jezik</th><th>Odakle</th><th>Prijava</th><th></th></tr></thead><tbody id="n-subs"></tbody></table></div>
+  </section>
+
   <section id="tab-k" hidden>
     <div class="box">
       <div class="tools">
@@ -296,7 +322,7 @@ function login(){
 function logout(){ sessionStorage.removeItem('deveron-admin'); location.reload(); }
 
 function tab(t){
-  ['o', 'c', 'r', 't', 'h', 'k', 's'].forEach(function(x){
+  ['o', 'c', 'r', 't', 'h', 'k', 's', 'n'].forEach(function(x){
     document.getElementById('tab-' + x).hidden = t !== x; document.getElementById('nav-' + x).className = t === x ? 'on' : '';
   });
   if (t === 'c') loadCards();
@@ -305,6 +331,70 @@ function tab(t){
   if (t === 'h') haccpPeriod('today', document.querySelector('[data-hp=today]'));
   if (t === 'k') loadClub();
   if (t === 's') roShow();
+  if (t === 'n') newsLoad();
+}
+
+// ---- e-mail newsletter ----
+var ND = null, N_SRC = {klub: 'Deveron klub', rezervacija: 'Rezervacija', web: 'Web'};
+function newsLoad(){ api('/api/admin/news').then(newsDraw).catch(function(){ document.getElementById('n-stats').textContent = 'Nema veze s poslužiteljem'; }); }
+function newsDraw(d){
+  ND = d;
+  document.getElementById('n-cfg').innerHTML = d.configured ? '<span style="color:var(--green)">✓ Slanje povezano (Brevo)</span>'
+    : '<span style="color:#b71c1c">✗ Slanje nije povezano – u Cloudflareu dodajte BREVO_API_KEY i NEWS_FROM</span>';
+  document.getElementById('n-today').textContent = 'Danas poslano ' + d.today + ' / ' + d.daily;
+  document.getElementById('n-stats').innerHTML = [['Pretplatnika', d.stats.subs], ['Novih u 30 dana', d.stats.new30], ['Čeka slanje', d.stats.queued], ['Neuspjelo (30 dana)', d.stats.failed]]
+    .map(function(x){ return '<div class="stat"><b>' + x[1] + '</b><span>' + x[0] + '</span></div>'; }).join('');
+  if (document.activeElement !== document.getElementById('n-owner')) document.getElementById('n-owner').value = d.owner || '';
+  document.getElementById('n-send').textContent = 'Pošalji svima (' + d.stats.subs + ')';
+  document.getElementById('n-sends').innerHTML = d.sends.map(function(x){
+    return '<tr><td>' + dt(x.created) + '</td><td>' + (x.kind === 'test' ? '<span class="muted">proba · </span>' : '') + esc(x.subject) +
+      (x.error ? '<br><small style="color:#b71c1c">' + esc(x.error) + '</small>' : '') + '</td><td class="num">' + x.sent + ' / ' + x.total + '</td><td class="num">' + x.waiting + '</td><td class="num">' + x.failed + '</td></tr>';
+  }).join('') || '<tr><td colspan="5" class="hint">Još ništa nije poslano.</td></tr>';
+  document.getElementById('n-subs').innerHTML = d.subs.map(function(x){
+    return '<tr><td>' + esc(x.email) + '</td><td>' + esc(x.name || '') + '</td><td>' + esc(x.lang || '') + '</td><td>' + (N_SRC[x.source] || esc(x.source || '')) +
+      '</td><td>' + day(x.created) + '</td><td><button onclick="newsDel(' + x.id + ', this)" title="Obriši">🗑</button></td></tr>';
+  }).join('') || '<tr><td colspan="6" class="hint">Još nema pretplatnika.</td></tr>';
+}
+function newsMsg(){
+  var g = function(id){ return document.getElementById(id).value.trim(); };
+  return {hr: {subject: g('n-hr-s'), body: g('n-hr-b')}, en: {subject: g('n-en-s'), body: g('n-en-b')}};
+}
+function newsDraft(btn){
+  var line = document.getElementById('n-line').value.trim();
+  if (!line) { document.getElementById('n-line').focus(); return; }
+  btn.disabled = true; btn.textContent = '✨ Claude piše…';
+  kpost('/api/admin/news/draft', {line: line}).then(function(d){
+    document.getElementById('n-hr-s').value = d.hr.subject || ''; document.getElementById('n-hr-b').value = d.hr.body || '';
+    document.getElementById('n-en-s').value = d.en.subject || ''; document.getElementById('n-en-b').value = d.en.body || '';
+  }).catch(function(e){ alert(e === 'ai_off' ? 'AI nije povezan (ANTHROPIC_API_KEY). Napišite e-mail sami.' : 'Claude trenutno ne odgovara. Napišite e-mail sami.'); })
+    .then(function(){ btn.disabled = false; btn.textContent = '✨ Claude složi e-mail'; });
+}
+function newsOwner(){
+  kpost('/api/admin/news/owner', {email: document.getElementById('n-owner').value.trim()}).then(function(d){ newsDraw(d); alert('✓ Spremljeno'); })
+    .catch(function(){ alert('E-mail adresa nije ispravna.'); });
+}
+function newsTest(btn){
+  var m = newsMsg(); if (!m.hr.subject || !m.hr.body) { alert('Upišite naslov i tekst na hrvatskom.'); return; }
+  btn.disabled = true;
+  kpost('/api/admin/news/test', m).then(function(d){
+    alert(d.state === 'sent' ? '✓ Proba je poslana na ' + (ND && ND.owner) + '. Provjerite poštu (i neželjenu poštu).' : '✗ Nije poslano: ' + (d.error || d.state));
+  }).catch(function(e){
+    alert(e === 'no_owner' ? 'Upišite i spremite svoj e-mail za probu.' : e === 'no_email' ? 'Slanje nije povezano (BREVO_API_KEY i NEWS_FROM u Cloudflareu).' : 'Nije uspjelo.');
+  }).then(function(){ btn.disabled = false; newsLoad(); });
+}
+function newsSend(btn){
+  var m = newsMsg(); if (!m.hr.subject || !m.hr.body) { alert('Upišite naslov i tekst na hrvatskom.'); return; }
+  if (!confirm('Poslati „' + m.hr.subject + '” svim pretplatnicima (' + (ND ? ND.stats.subs : '?') + ')?')) return;
+  btn.disabled = true;
+  kpost('/api/admin/news/send', m).then(function(d){
+    alert('✓ ' + d.queued + ' e-mailova čeka slanje (od 8 do 21 h, do ' + (ND ? ND.daily : 280) + ' dnevno).');
+    ['n-line', 'n-hr-s', 'n-hr-b', 'n-en-s', 'n-en-b'].forEach(function(id){ document.getElementById(id).value = ''; }); newsLoad();
+  }).catch(function(){ alert('Nije uspjelo.'); }).then(function(){ btn.disabled = false; });
+}
+function newsDel(id, btn){
+  if (!confirm('Obrisati pretplatnika?')) return;
+  btn.disabled = true;
+  fetch('/api/admin/news/subs/' + id, {method: 'DELETE', headers: {'X-Admin-Pin': PIN}}).then(newsLoad);
 }
 
 
