@@ -115,10 +115,11 @@ function start(){
   try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
   keepAwake();
   document.getElementById('start').hidden = true;
-  poll(); setInterval(poll, 4000); setInterval(tick, 30000);
+  started = true;
+  poll(); setInterval(slowPoll, 4000); setInterval(tick, 30000);
 }
 function keepAwake(){ if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(function(){}); }
-document.addEventListener('visibilitychange', function(){ if (!document.hidden) keepAwake(); });
+document.addEventListener('visibilitychange', function(){ if (!document.hidden) { keepAwake(); if (started) poll(); } });
 
 // New ticket: two low "dong" notes, different from the waiter tablet
 function bell(){
@@ -177,6 +178,14 @@ function act(key, action, btn){
   api('/api/kitchen/' + key + '/' + action, {method: 'POST', body: '{}'}).then(poll).catch(function(){ btn.disabled = false; });
 }
 
+// Every 4 s while open; every 32 s from 01 to 07 h and not at all while the screen is off or the tab hidden
+var pollN = 0, started = false;
+function slowPoll() {
+  if (document.hidden) return;
+  var h = new Date().getHours();
+  if (h >= 1 && h < 7 && (++pollN % 8)) return;
+  poll();
+}
 function poll(){
   var st = document.getElementById('status');
   api('/api/kitchen').then(function(d){

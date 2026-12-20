@@ -267,11 +267,21 @@ export class Orders extends DurableObject {
       html TEXT NOT NULL, text TEXT NOT NULL, token TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'news',
       status TEXT NOT NULL DEFAULT 'queued', tries INTEGER NOT NULL DEFAULT 0, tried INTEGER, sent INTEGER, error TEXT)`);
     this.sql.exec("INSERT OR IGNORE INTO settings (k, v) VALUES ('news_owner', ''), ('news_day', '')");
+    // The tablets ask every few seconds for the last hours only; without these every ask read the whole year
+    this.sql.exec('CREATE INDEX IF NOT EXISTS orders_created ON orders (created)');
+    this.sql.exec('CREATE INDEX IF NOT EXISTS takeaway_created ON takeaway (created)');
+    this.sql.exec('CREATE INDEX IF NOT EXISTS calls_created ON calls (created)');
+    this.sql.exec('CREATE INDEX IF NOT EXISTS limits_k ON limits (k, at)');
+    this.lastCleanup = 0;
+    this.tablesCache = null;
     this.sql.exec(`INSERT OR IGNORE INTO settings (k, v) VALUES ('club', '0'), ('club_gifts', '{}'), ('club_owner', ''),
       ('club_daily', ''), ('club_monday', '')`);
   }
 
+  // Deleting old rows reads whole tables, so it runs at most once an hour (the cron also calls it)
   cleanup(now) {
+    if (now - this.lastCleanup < HOUR) return;
+    this.lastCleanup = now;
     this.sql.exec('DELETE FROM limits WHERE at < ?', now - HOUR);
     this.sql.exec('DELETE FROM orders WHERE created < ?', now - KEEP_ORDERS);
     this.sql.exec('DELETE FROM takeaway WHERE created < ?', now - KEEP_ORDERS);
@@ -468,8 +478,10 @@ export class Orders extends DurableObject {
   }
 
   // ---- tables and floor plan ----
+  // Kept in memory: the tablets read the floor plan on every refresh, and it changes only when saved
   tables() {
-    return this.sql.exec('SELECT * FROM tables ORDER BY id').toArray();
+    if (!this.tablesCache) this.tablesCache = this.sql.exec('SELECT * FROM tables ORDER BY id').toArray();
+    return this.tablesCache.map(t => ({ ...t }));
   }
 
   tableNames() {
@@ -484,6 +496,7 @@ export class Orders extends DurableObject {
     if (!t) return { error: 'not_found', status: 404 };
     if (t.area !== 'restoran') return { error: 'not_indoor', status: 403 };
     this.sql.exec('UPDATE tables SET seats = ? WHERE id = ?', seats, id);
+    this.tablesCache = null;
     return { tables: this.tables() };
   }
 
@@ -495,6 +508,7 @@ export class Orders extends DurableObject {
     this.sql.exec('DELETE FROM tables');
     for (const t of list)
       this.sql.exec('INSERT INTO tables (id, name, area, x, y, seats) VALUES (?, ?, ?, ?, ?, ?)', t.id, t.name, t.area, t.x, t.y, t.seats);
+    this.tablesCache = null;
     return { tables: this.tables() };
   }
 
@@ -1120,8 +1134,8 @@ export class Orders extends DurableObject {
       .map(o => ({ ...o, lines: JSON.parse(o.lines), to_pay: toPay(o.total, o.discount) }));
     const calls = this.sql.exec('SELECT * FROM calls WHERE done = 0 AND created >= ? ORDER BY created', now - 2 * HOUR).toArray();
     const today = zagrebDay();
-    const res = this.sql.exec(`SELECT * FROM reservations WHERE (status = 'new' AND day >= ?)
-      OR (day = ? AND status IN ('confirmed', 'arrived')) ORDER BY day, time`, today, today).toArray().map(r => this.resRow(r));
+    const res = this.sql.exec(`SELECT * FROM reservations WHERE day >= ? AND (status = 'new' OR (day = ? AND status IN ('confirmed', 'arrived')))
+      ORDER BY day, time`, today, today).toArray().map(r => this.resRow(r));
     return { orders, takeaway, calls, soldout: this.soldout(), tables: this.tables(), reservations: res, today, ready: this.readyFood() };
   }
 
