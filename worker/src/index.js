@@ -101,7 +101,7 @@ const LEAVE_KINDS = ['slobodno', 'godisnji', 'bolovanje'];
 const TAKEAWAY_FROM = 8 * 60, TAKEAWAY_UNTIL = 21 * 60 + 30;   // minutes of the day, Croatian time
 const CLOSED_DAYS = [[12, 25]];                                // [month, day]
 // Days with a shorter à la carte day: last online booking time and end of takeaway orders (minutes)
-// 31 Dec: à la carte until 16:00, then only the New Year's dinner in two sittings (18–21, 21–24).
+// 31 Dec: à la carte until 16:00, then only the New Year's dinner in two sittings (18–20:45, 21–23:59).
 // The sittings can be booked online too; each has a number of seats (NYE_SEATS, default 40), not tables.
 const SHORT_DAYS = { '12-31': { res: 15 * 60, takeaway: 15 * 60 + 30, sittings: ['18:00', '21:00'] } };
 const shortDay = day => SHORT_DAYS[day.slice(5, 10)];
