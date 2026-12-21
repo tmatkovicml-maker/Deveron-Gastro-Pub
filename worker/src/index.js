@@ -101,9 +101,11 @@ const LEAVE_KINDS = ['slobodno', 'godisnji', 'bolovanje'];
 const TAKEAWAY_FROM = 8 * 60, TAKEAWAY_UNTIL = 21 * 60 + 30;   // minutes of the day, Croatian time
 const CLOSED_DAYS = [[12, 25]];                                // [month, day]
 // Days with a shorter à la carte day: last online booking time and end of takeaway orders (minutes)
-// 31 Dec: à la carte until 16:00, then only the New Year's dinner in two sittings, booked by phone
-const SHORT_DAYS = { '12-31': { res: 15 * 60, takeaway: 15 * 60 + 30 } };
+// 31 Dec: à la carte until 16:00, then only the New Year's dinner in two sittings (18–21, 21–24).
+// The sittings can be booked online too; each has a number of seats (NYE_SEATS, default 40), not tables.
+const SHORT_DAYS = { '12-31': { res: 15 * 60, takeaway: 15 * 60 + 30, sittings: ['18:00', '21:00'] } };
 const shortDay = day => SHORT_DAYS[day.slice(5, 10)];
+const isSitting = (day, time) => !!shortDay(day)?.sittings?.includes(time);
 const resUntil = day => Math.min(RES_UNTIL, shortDay(day)?.res ?? RES_UNTIL);
 const DEFAULT_TIERS = '100:10,300:15';
 const CARD_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';        // no 0/O, 1/I
@@ -406,6 +408,12 @@ export class Orders extends DurableObject {
   }
 
   resFits(day, time, guests, area) {
+    if (isSitting(day, time)) {
+      const seats = parseInt(this.env.NYE_SEATS, 10) || 40;
+      const taken = this.sql.exec(`SELECT COALESCE(SUM(guests), 0) AS n FROM reservations
+        WHERE day = ? AND time = ? AND status IN ('new', 'confirmed', 'arrived')`, day, time).one().n;
+      return taken + guests <= seats;
+    }
     const need = Math.ceil(guests / RES_PER_TABLE), f = this.resFree(day, time);
     return f.all >= need && (!area || f.free[area] === undefined || f.free[area] >= need);
   }
@@ -417,6 +425,11 @@ export class Orders extends DurableObject {
       const time = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
       slots[time] = { any: this.resFits(day, time, guests, '') };
       for (const a of areas) slots[time][a] = this.resFits(day, time, guests, a);
+    }
+    for (const time of shortDay(day)?.sittings || []) {
+      const ok = this.resFits(day, time, guests, '');
+      slots[time] = { any: ok, sitting: true };
+      for (const a of areas) slots[time][a] = ok;
     }
     return { slots, hours: this.resMinutes() / 60 };
   }
@@ -1260,7 +1273,7 @@ function validDayTime(day, time, online) {
   const today = zagrebDay(), min = +time.slice(0, 2) * 60 + +time.slice(3);
   if (!online) return day >= addDays(today, -1) && day <= addDays(today, 366) && min >= 0 && min < 24 * 60;
   if (day < today || day > addDays(today, RES_DAYS) || isClosedDay(day)) return false;
-  if (min < RES_FROM || min > resUntil(day) || (min - RES_FROM) % RES_STEP) return false;
+  if (!isSitting(day, time) && (min < RES_FROM || min > resUntil(day) || (min - RES_FROM) % RES_STEP)) return false;
   return day > today || min >= zagrebNow().min + 60;
 }
 
