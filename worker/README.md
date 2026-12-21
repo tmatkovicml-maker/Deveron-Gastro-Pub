@@ -91,6 +91,11 @@ Postavljanje (jednom):
 
 E-mailovi idu od 8 do 21 h, do 50 svakih 15 minuta i najviše `NEWS_DAILY` dnevno; ostatak ide sljedeći dan.
 
+## Objave (Grok)
+`/admin` → **Objave**: „🔎 Grok: trendovi i ideje” pretraži X i web (Grok, xAI) i vrati trendove, 5 ideja za objave s tekstom HR/EN, hashtagovima i prijedlogom slike. „🎨 Grok napravi sliku” napravi sliku atmosfere (bez teksta i logotipa), ili se učita vlastita fotografija; stranica doda naslov, zlatni logo i deveronpub.com i sprema JPG za Instagram (objava 1080×1350, story 1080×1920, kvadrat). Za jela koristiti prave fotografije. Grok ne dobiva podatke gostiju.
+
+Postavljanje: [console.x.ai](https://console.x.ai) → API Keys → ključ; Cloudflare → Variables and Secrets → **Secret** `XAI_API_KEY`. Neobavezno (Text): `XAI_MODEL` (zadano `grok-4.6`), `XAI_IMAGE_MODEL` (zadano `grok-imagine-image`), `GROK_DAILY` (pretrage + slike dnevno, zadano 40). U xAI konzoli preporučuje se mjesečni limit potrošnje.
+
 ## AI asistent
 Gosti na webu (kartica „AI Chat") pitaju o jelima, vinima, alergenima i restoranu; odgovara Claude (Anthropic) na jeziku gosta, samo iz `menu.csv` i podataka o restoranu u `src/ai.js`.
 1. [console.anthropic.com](https://console.anthropic.com) → **API Keys** → **Create Key**. Ključ se nikome ne šalje.

@@ -57,6 +57,7 @@ import KITCHEN_PAGE from './kitchen.html';
 import HACCP_PAGE from './haccp.html';
 import ROSTER_UI from './roster.html';
 import { askClaude, validChat, menuNames, draftOffer, draftNewsletter } from './ai.js';
+import { grokConfigured, grokDaily, grokTrends, grokImage } from './grok.js';
 import { newsConfigured, newsDaily, newsLang, validEmail, newsHtml, newsText, sendEmail } from './news.js';
 import { CODE_DAYS, KINDS, randomCode, normClubCode, shortDate, smsConfigured, sendSms, smsLang, codeSms, offerFooter, inviteLink } from './club.js';
 
@@ -588,6 +589,17 @@ export class Orders extends DurableObject {
 
   setting(k) {
     return this.sql.exec('SELECT v FROM settings WHERE k = ?', k).one().v;
+  }
+
+  // Grok searches and pictures used today ("YYYY-MM-DD:n"); take = count one more if under the limit
+  grokUse(daily, take) {
+    this.sql.exec("INSERT OR IGNORE INTO settings (k, v) VALUES ('grok_day', '')");
+    const today = zagrebDay(), [day, n] = this.setting('grok_day').split(':');
+    const used = day === today ? +n || 0 : 0;
+    if (!take) return { used, daily };
+    if (used >= daily) return { error: 'limit', used, daily, status: 429 };
+    this.sql.exec("UPDATE settings SET v = ? WHERE k = 'grok_day'", today + ':' + (used + 1));
+    return { used: used + 1, daily };
   }
 
   aiEnabled() {
@@ -1835,6 +1847,27 @@ export default {
           return json({ error: 'ai_error' }, 502);
         }
       }
+      // ---- Grok: trends and pictures for social media posts ----
+      if (path === '/api/admin/grok' && request.method === 'GET') {
+        return json({ on: grokConfigured(env), ...(await store.grokUse(grokDaily(env), false)) });
+      }
+      if ((path === '/api/admin/grok/trends' || path === '/api/admin/grok/image') && request.method === 'POST') {
+        if (!grokConfigured(env)) return json({ error: 'grok_off' }, 503);
+        let body = {};
+        try { body = await request.json(); } catch {}
+        const isImage = path.endsWith('/image'), prompt = str(body.prompt, 1500);
+        if (isImage && !prompt) return json({ error: 'invalid' }, 400);
+        const use = await store.grokUse(grokDaily(env), true);
+        if (use.error) return json(use, use.status);
+        try {
+          const out = isImage ? await grokImage(env, prompt, str(body.aspect, 6)) : await grokTrends(env, str(body.focus, 300), zagrebDay());
+          return json({ ...out, used: use.used, daily: use.daily });
+        } catch (e) {
+          console.error('Grok error', e?.status, e?.message);
+          return json({ error: 'grok_error', detail: String(e?.message || '').slice(0, 300) }, 502);
+        }
+      }
+
       if ((path === '/api/admin/news/send' || path === '/api/admin/news/test') && request.method === 'POST') {
         let body = {};
         try { body = await request.json(); } catch {}
@@ -1901,6 +1934,10 @@ export default {
     if (path === '/' || path === '/konobar') return html(WAITER_PAGE.replace('<!--ROSTER-->', ROSTER_UI));
     if (path === '/kuhinja') return html(KITCHEN_PAGE);
     if (path === '/haccp') return html(HACCP_PAGE);
+    if (path === '/brand-logo.png' && request.method === 'GET') {
+      const r = await fetch('https://deveronpub.com/brand/Deveron_logo_zlatni_prozirno.png', { cf: { cacheTtl: 86400, cacheEverything: true } });
+      return new Response(r.body, { status: r.status, headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' } });
+    }
     if (path === '/admin') return html(ADMIN_PAGE.replace('<!--ROSTER-->', ROSTER_UI));
     return new Response('Not found', { status: 404 });
   },
