@@ -85,7 +85,7 @@ button.del{background:#fdecea;color:#b71c1c;border:none;padding:.35rem .6rem;bor
 <body>
 <header>
   <h1>DEVERON · ADMINISTRACIJA</h1>
-  <nav><button id="nav-o" class="on" onclick="tab('o')">Narudžbe</button><button id="nav-c" onclick="tab('c')">Loyalty kartice</button><button id="nav-r" onclick="tab('r')">Rezervacije</button><button id="nav-t" onclick="tab('t')">Tlocrt</button><button id="nav-h" onclick="tab('h')">HACCP</button><button id="nav-k" onclick="tab('k')">Klub</button><button id="nav-s" onclick="tab('s')">Raspored</button><button id="nav-n" onclick="tab('n')">Newsletter</button><button onclick="logout()">Odjava</button></nav>
+  <nav><button id="nav-o" class="on" onclick="tab('o')">Narudžbe</button><button id="nav-c" onclick="tab('c')">Loyalty kartice</button><button id="nav-r" onclick="tab('r')">Rezervacije</button><button id="nav-t" onclick="tab('t')">Tlocrt</button><button id="nav-h" onclick="tab('h')">HACCP</button><button id="nav-k" onclick="tab('k')">Klub</button><button id="nav-s" onclick="tab('s')">Raspored</button><button id="nav-n" onclick="tab('n')">Newsletter</button><button id="nav-g" onclick="tab('g')">Objave</button><button onclick="logout()">Odjava</button></nav>
 </header>
 
 <main>
@@ -228,6 +228,40 @@ button.del{background:#fdecea;color:#b71c1c;border:none;padding:.35rem .6rem;bor
     <div class="box wrap"><h3 style="margin-bottom:.6rem">👥 Pretplatnici</h3><table><thead><tr><th>E-mail</th><th>Ime</th><th>Jezik</th><th>Odakle</th><th>Prijava</th><th></th></tr></thead><tbody id="n-subs"></tbody></table></div>
   </section>
 
+  <section id="tab-g" hidden>
+    <div class="box">
+      <div class="tools"><b>📸 Objave za Instagram i Facebook (Grok)</b><span class="sep"></span><span id="g-cfg"></span><span class="right hint" id="g-today"></span></div>
+      <p class="hint" style="margin-top:.6rem">Grok pretraži X i web i predloži teme, tekstove i hashtagove. Slike: Grok napravi sliku atmosfere ili učitate svoju fotografiju, a ovdje se doda zlatni logo i naslov. Za jela uvijek koristite prave fotografije – AI slika jela ne izgleda kao vaše jelo.</p>
+    </div>
+    <div class="box">
+      <h3 style="margin-bottom:.6rem">🔎 Trendovi i ideje</h3>
+      <div class="tools"><input id="g-focus" placeholder="neobavezno, npr. Silvestrovo, riba, zimski Lošinj, valentinovo" maxlength="300" style="flex:1;min-width:18rem"/><button onclick="gTrends(this)">🔎 Grok: trendovi i ideje</button></div>
+      <div id="g-out" style="white-space:pre-wrap;margin-top:.8rem;line-height:1.5"></div>
+      <div id="g-src" class="hint" style="margin-top:.6rem"></div>
+    </div>
+    <div class="box">
+      <h3 style="margin-bottom:.6rem">🎨 Slika za objavu</h3>
+      <div class="two">
+        <div>
+          <textarea id="g-prompt" rows="4" maxlength="1500" placeholder="Opišite sliku (može i hrvatski), npr. stol uz more u zalasku sunca, Mali Lošinj, zimska večer, svijeće" style="width:100%;padding:.5rem;border:1px solid #ccc;border-radius:8px"></textarea>
+          <div class="tools" style="margin-top:.5rem">
+            <select id="g-fmt" onchange="gDraw()"><option value="post">Objava 1080×1350</option><option value="story">Story 1080×1920</option><option value="square">Kvadrat 1080×1080</option></select>
+            <button onclick="gImage(this)">🎨 Grok napravi sliku</button>
+            <label class="hint" style="cursor:pointer">ili <u>učitaj svoju fotografiju</u><input type="file" id="g-file" accept="image/*" hidden onchange="gFile(this)"/></label>
+          </div>
+          <input id="g-title" placeholder="Naslov na slici (neobavezno), npr. Silvestrovo u Deveronu" maxlength="60" oninput="gDraw()" style="width:100%;margin-top:.6rem;padding:.5rem;border:1px solid #ccc;border-radius:8px"/>
+          <input id="g-sub" placeholder="Drugi red (neobavezno), npr. 31.12. · 18–21 i 21–24" maxlength="70" oninput="gDraw()" style="width:100%;margin-top:.4rem;padding:.5rem;border:1px solid #ccc;border-radius:8px"/>
+          <label style="display:block;margin-top:.4rem"><input type="checkbox" id="g-logo" checked onchange="gDraw()"/> Zlatni Deveron logo i deveronpub.com</label>
+          <p class="hint" id="g-msg" style="margin-top:.5rem"></p>
+        </div>
+        <div style="text-align:center">
+          <canvas id="g-canvas" width="1080" height="1350" style="max-width:100%;max-height:70vh;border-radius:8px;background:#0a1628"></canvas>
+          <div class="tools" style="justify-content:center;margin-top:.5rem"><a id="g-dl" download="deveron-objava.jpg" style="display:none"><button>⬇️ Preuzmi sliku</button></a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section id="tab-k" hidden>
     <div class="box">
       <div class="tools">
@@ -322,7 +356,7 @@ function login(){
 function logout(){ sessionStorage.removeItem('deveron-admin'); location.reload(); }
 
 function tab(t){
-  ['o', 'c', 'r', 't', 'h', 'k', 's', 'n'].forEach(function(x){
+  ['o', 'c', 'r', 't', 'h', 'k', 's', 'n', 'g'].forEach(function(x){
     document.getElementById('tab-' + x).hidden = t !== x; document.getElementById('nav-' + x).className = t === x ? 'on' : '';
   });
   if (t === 'c') loadCards();
@@ -332,6 +366,7 @@ function tab(t){
   if (t === 'k') loadClub();
   if (t === 's') roShow();
   if (t === 'n') newsLoad();
+  if (t === 'g') gLoad();
 }
 
 // ---- e-mail newsletter ----
@@ -397,6 +432,87 @@ function newsDel(id, btn){
   fetch('/api/admin/news/subs/' + id, {method: 'DELETE', headers: {'X-Admin-Pin': PIN}}).then(newsLoad);
 }
 
+
+// ---- Objave: Grok trends and pictures ----
+var G_IMG = null, G_LOGO = null;
+function gLoad(){
+  api('/api/admin/grok').then(function(d){
+    document.getElementById('g-cfg').innerHTML = d.on ? '<span style="color:var(--green)">✓ Grok povezan</span>'
+      : '<span style="color:#b71c1c">✗ Grok nije povezan – u Cloudflareu dodajte tajnu XAI_API_KEY</span>';
+    gToday(d);
+  }).catch(function(){ document.getElementById('g-cfg').textContent = 'Nema veze s poslužiteljem'; });
+  if (!G_LOGO) { G_LOGO = new Image(); G_LOGO.onload = gDraw; G_LOGO.src = '/brand-logo.png'; }
+  gDraw();
+}
+function gToday(d){ if (d && d.daily) document.getElementById('g-today').textContent = 'Danas: ' + d.used + ' / ' + d.daily; }
+function gErr(e, d){
+  return e === 'limit' ? 'Dosegnut je dnevni broj pretraga i slika. Pokušajte sutra.'
+    : e === 'grok_off' ? 'Grok nije povezan (XAI_API_KEY u Cloudflareu).'
+    : 'Grok nije uspio odgovoriti' + (d && d.detail ? ': ' + d.detail : '') + '. Pokušajte ponovno.';
+}
+function gpost(path, body){
+  return fetch(path, {method: 'POST', headers: {'X-Admin-Pin': PIN, 'Content-Type': 'application/json'}, body: JSON.stringify(body || {})})
+    .then(function(r){ return r.json().then(function(d){ if (!r.ok) throw d; return d; }); });
+}
+function gTrends(btn){
+  var out = document.getElementById('g-out'), src = document.getElementById('g-src');
+  btn.disabled = true; out.textContent = 'Grok pretražuje X i web… (do minute)'; src.textContent = '';
+  gpost('/api/admin/grok/trends', {focus: document.getElementById('g-focus').value}).then(function(d){
+    gToday(d);
+    out.innerHTML = d.text.split('\n').map(function(line){
+      var m = line.match(/^\s*[-•*]?\s*AI slika:\s*(.+)$/i);
+      return esc(line) + (m ? ' <button class="g-use" data-p="' + esc(m[1]) + '" onclick="gUse(this)">🎨 Napravi</button>' : '');
+    }).join('\n');
+    src.innerHTML = d.sources.length ? 'Izvori: ' + d.sources.map(function(u, i){ return '<a href="' + esc(u) + '" target="_blank" rel="noopener">[' + (i + 1) + ']</a>'; }).join(' ') : '';
+  }).catch(function(d){ out.textContent = gErr(d && d.error, d); }).then(function(){ btn.disabled = false; });
+}
+function gUse(b){ var p = document.getElementById('g-prompt'); p.value = b.dataset.p; p.scrollIntoView({behavior: 'smooth', block: 'center'}); }
+function gSize(){ var f = document.getElementById('g-fmt').value; return f === 'story' ? [1080, 1920, '9:16'] : f === 'square' ? [1080, 1080, '1:1'] : [1080, 1350, '3:4']; }
+function gImage(btn){
+  var p = document.getElementById('g-prompt').value.trim(), msg = document.getElementById('g-msg');
+  if (!p) { msg.textContent = 'Prvo opišite sliku.'; return; }
+  btn.disabled = true; msg.textContent = 'Grok crta… (do pola minute)';
+  gpost('/api/admin/grok/image', {prompt: p, aspect: gSize()[2]}).then(function(d){
+    gToday(d); gSet(d.image); msg.textContent = 'Gotovo. Dodajte naslov ako želite i preuzmite sliku.';
+  }).catch(function(d){ msg.textContent = gErr(d && d.error, d); }).then(function(){ btn.disabled = false; });
+}
+function gFile(inp){
+  var f = inp.files && inp.files[0]; if (!f) return;
+  var r = new FileReader(); r.onload = function(){ gSet(r.result); document.getElementById('g-msg').textContent = 'Vaša fotografija je učitana.'; }; r.readAsDataURL(f);
+  inp.value = '';
+}
+function gSet(src){ var im = new Image(); im.onload = function(){ G_IMG = im; gDraw(); }; im.src = src; }
+// Picture covering the canvas, a dark band at the bottom with the title, the gold logo and the web address
+function gDraw(){
+  var c = document.getElementById('g-canvas'); if (!c) return;
+  var s = gSize(), W = s[0], H = s[1], x = c.getContext('2d');
+  c.width = W; c.height = H;
+  x.fillStyle = '#0a1628'; x.fillRect(0, 0, W, H);
+  if (G_IMG) {
+    var k = Math.max(W / G_IMG.width, H / G_IMG.height), w = G_IMG.width * k, h = G_IMG.height * k;
+    x.drawImage(G_IMG, (W - w) / 2, (H - h) / 2, w, h);
+  }
+  var title = document.getElementById('g-title').value.trim(), sub = document.getElementById('g-sub').value.trim();
+  var logo = document.getElementById('g-logo').checked && G_LOGO && G_LOGO.complete && G_LOGO.naturalWidth;
+  if (title || sub || logo) {
+    var band = H * (logo ? (title ? 0.52 : 0.34) : 0.34), g = x.createLinearGradient(0, H - band, 0, H);
+    g.addColorStop(0, 'rgba(10,22,40,0)'); g.addColorStop(0.35, 'rgba(10,22,40,.72)'); g.addColorStop(1, 'rgba(10,22,40,.95)');
+    x.fillStyle = g; x.fillRect(0, H - band, W, band);
+  }
+  var y = H - 48;
+  x.textAlign = 'center'; x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = 8;
+  if (logo) {
+    x.fillStyle = '#c9a84c'; x.font = '600 30px Georgia, serif'; x.fillText('deveronpub.com', W / 2, y);
+    var lw = W * 0.24, lh = lw * G_LOGO.naturalHeight / G_LOGO.naturalWidth;
+    y -= 34 + lh; x.drawImage(G_LOGO, (W - lw) / 2, y, lw, lh); y -= 26;
+  }
+  if (sub) { x.fillStyle = '#f2ede2'; x.font = '36px Georgia, serif'; x.fillText(sub, W / 2, y, W - 120); y -= 64; }
+  if (title) { x.fillStyle = '#ffffff'; x.font = 'bold 64px Georgia, serif'; x.fillText(title, W / 2, y, W - 100); }
+  x.shadowBlur = 0;
+  var dl = document.getElementById('g-dl');
+  if (G_IMG) { try { dl.href = c.toDataURL('image/jpeg', 0.92); dl.style.display = ''; } catch (e) { dl.style.display = 'none'; } }
+  else dl.style.display = 'none';
+}
 
 // ---- Deveron klub ----
 var KD = null;

@@ -57,6 +57,7 @@ import KITCHEN_PAGE from './kitchen.html';
 import HACCP_PAGE from './haccp.html';
 import ROSTER_UI from './roster.html';
 import { askClaude, validChat, menuNames, draftOffer, draftNewsletter } from './ai.js';
+import { grokConfigured, grokDaily, grokTrends, grokImage } from './grok.js';
 import { newsConfigured, newsDaily, newsLang, validEmail, newsHtml, newsText, sendEmail } from './news.js';
 import { CODE_DAYS, KINDS, randomCode, normClubCode, shortDate, smsConfigured, sendSms, smsLang, codeSms, offerFooter, inviteLink } from './club.js';
 
@@ -99,6 +100,11 @@ const DEFAULT_SHIFTS = [['Jutro', '08:00', '15:00', 1], ['Međusmjena', '12:00',
 const LEAVE_KINDS = ['slobodno', 'godisnji', 'bolovanje'];
 const TAKEAWAY_FROM = 8 * 60, TAKEAWAY_UNTIL = 21 * 60 + 30;   // minutes of the day, Croatian time
 const CLOSED_DAYS = [[12, 25]];                                // [month, day]
+// Days with a shorter à la carte day: last online booking time and end of takeaway orders (minutes)
+// 31 Dec: à la carte until 16:00, then only the New Year's dinner in two sittings, booked by phone
+const SHORT_DAYS = { '12-31': { res: 15 * 60, takeaway: 15 * 60 + 30 } };
+const shortDay = day => SHORT_DAYS[day.slice(5, 10)];
+const resUntil = day => Math.min(RES_UNTIL, shortDay(day)?.res ?? RES_UNTIL);
 const DEFAULT_TIERS = '100:10,300:15';
 const CARD_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';        // no 0/O, 1/I
 const dailyLimit = env => parseInt(env.AI_DAILY_LIMIT, 10) || 300;   // AI questions per day
@@ -122,7 +128,8 @@ const isClosedDay = day => CLOSED_DAYS.some(([m, d]) => +day.slice(5, 7) === m &
 function takeawayOpen() {
   const z = zagrebNow();
   if (CLOSED_DAYS.some(([m, d]) => m === z.month && d === z.day)) return false;
-  return z.min >= TAKEAWAY_FROM && z.min < TAKEAWAY_UNTIL;
+  const short = SHORT_DAYS[String(z.month).padStart(2, '0') + '-' + String(z.day).padStart(2, '0')];
+  return z.min >= TAKEAWAY_FROM && z.min < (short ? short.takeaway : TAKEAWAY_UNTIL);
 }
 
 function tiers(env) {
@@ -406,7 +413,7 @@ export class Orders extends DurableObject {
   // For the guest form: which times of a day still have room for this group, per area
   resSlots(day, guests) {
     const areas = [...new Set(this.tables().map(t => t.area))], slots = {};
-    for (let m = RES_FROM; m <= RES_UNTIL; m += RES_STEP) {
+    for (let m = RES_FROM; m <= resUntil(day); m += RES_STEP) {
       const time = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
       slots[time] = { any: this.resFits(day, time, guests, '') };
       for (const a of areas) slots[time][a] = this.resFits(day, time, guests, a);
@@ -582,6 +589,17 @@ export class Orders extends DurableObject {
 
   setting(k) {
     return this.sql.exec('SELECT v FROM settings WHERE k = ?', k).one().v;
+  }
+
+  // Grok searches and pictures used today ("YYYY-MM-DD:n"); take = count one more if under the limit
+  grokUse(daily, take) {
+    this.sql.exec("INSERT OR IGNORE INTO settings (k, v) VALUES ('grok_day', '')");
+    const today = zagrebDay(), [day, n] = this.setting('grok_day').split(':');
+    const used = day === today ? +n || 0 : 0;
+    if (!take) return { used, daily };
+    if (used >= daily) return { error: 'limit', used, daily, status: 429 };
+    this.sql.exec("UPDATE settings SET v = ? WHERE k = 'grok_day'", today + ':' + (used + 1));
+    return { used: used + 1, daily };
   }
 
   aiEnabled() {
@@ -1242,7 +1260,7 @@ function validDayTime(day, time, online) {
   const today = zagrebDay(), min = +time.slice(0, 2) * 60 + +time.slice(3);
   if (!online) return day >= addDays(today, -1) && day <= addDays(today, 366) && min >= 0 && min < 24 * 60;
   if (day < today || day > addDays(today, RES_DAYS) || isClosedDay(day)) return false;
-  if (min < RES_FROM || min > RES_UNTIL || (min - RES_FROM) % RES_STEP) return false;
+  if (min < RES_FROM || min > resUntil(day) || (min - RES_FROM) % RES_STEP) return false;
   return day > today || min >= zagrebNow().min + 60;
 }
 
@@ -1829,6 +1847,27 @@ export default {
           return json({ error: 'ai_error' }, 502);
         }
       }
+      // ---- Grok: trends and pictures for social media posts ----
+      if (path === '/api/admin/grok' && request.method === 'GET') {
+        return json({ on: grokConfigured(env), ...(await store.grokUse(grokDaily(env), false)) });
+      }
+      if ((path === '/api/admin/grok/trends' || path === '/api/admin/grok/image') && request.method === 'POST') {
+        if (!grokConfigured(env)) return json({ error: 'grok_off' }, 503);
+        let body = {};
+        try { body = await request.json(); } catch {}
+        const isImage = path.endsWith('/image'), prompt = str(body.prompt, 1500);
+        if (isImage && !prompt) return json({ error: 'invalid' }, 400);
+        const use = await store.grokUse(grokDaily(env), true);
+        if (use.error) return json(use, use.status);
+        try {
+          const out = isImage ? await grokImage(env, prompt, str(body.aspect, 6)) : await grokTrends(env, str(body.focus, 300), zagrebDay());
+          return json({ ...out, used: use.used, daily: use.daily });
+        } catch (e) {
+          console.error('Grok error', e?.status, e?.message);
+          return json({ error: 'grok_error', detail: String(e?.message || '').slice(0, 300) }, 502);
+        }
+      }
+
       if ((path === '/api/admin/news/send' || path === '/api/admin/news/test') && request.method === 'POST') {
         let body = {};
         try { body = await request.json(); } catch {}
@@ -1895,6 +1934,10 @@ export default {
     if (path === '/' || path === '/konobar') return html(WAITER_PAGE.replace('<!--ROSTER-->', ROSTER_UI));
     if (path === '/kuhinja') return html(KITCHEN_PAGE);
     if (path === '/haccp') return html(HACCP_PAGE);
+    if (path === '/brand-logo.png' && request.method === 'GET') {
+      const r = await fetch('https://deveronpub.com/brand/Deveron_logo_zlatni_prozirno.png', { cf: { cacheTtl: 86400, cacheEverything: true } });
+      return new Response(r.body, { status: r.status, headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' } });
+    }
     if (path === '/admin') return html(ADMIN_PAGE.replace('<!--ROSTER-->', ROSTER_UI));
     return new Response('Not found', { status: 404 });
   },
