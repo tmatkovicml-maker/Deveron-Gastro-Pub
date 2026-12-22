@@ -499,7 +499,7 @@ function saveSeats(btn){
 }
 
 // ---- reservations ----
-var TODAY = '', RDAY = '', RLIST = [], PICK = null;
+var TODAY = '', RDAY = '', RLIST = [], PICK = null, NYE_SEATS = 40;
 var DAYS = ['ned', 'pon', 'uto', 'sri', 'čet', 'pet', 'sub'];
 var ST_R = {new: ['čeka potvrdu', 'new'], confirmed: ['potvrđeno', ''], arrived: ['stigli', 'arrived'], rejected: ['odbijeno', 'off'],
   cancelled: ['otkazano', 'off'], noshow: ['nisu došli', 'off']};
@@ -509,6 +509,9 @@ function dayLabel(d){
   var rel = d === TODAY ? 'danas' : d === addDay(TODAY, 1) ? 'sutra' : DAYS[x.getDay()];
   return rel + ' ' + x.getDate() + '.' + (x.getMonth() + 1) + '.';
 }
+// New Year's dinner menus: 🐟 fish · 🥩 meat
+function menusTxt(r){ return r.menus ? '🐟 ' + r.menus.fish + ' · 🥩 ' + r.menus.meat : ''; }
+function isNyeSitting(day, time){ return day.slice(5) === '12-31' && (time === '18:00' || time === '21:00'); }
 function addDay(d, n){ var x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
 var AREA_PREF = {terasa: 'želi terasu', restoran: 'želi unutra'};
 
@@ -519,6 +522,7 @@ function resCard(r, isNew){
     '<div class="rsv-when">' + dayLabel(r.day) + ' u ' + esc(r.time) + ' · ' + r.guests + ' os.</div>' +
     '<div class="who">' + esc(r.name) + ' · <a href="tel:' + tel + '">' + tel + '</a> ' + (FLAGS[r.lang] || '') + '</div>' +
     (r.area ? '<div class="pick">' + AREA_PREF[r.area] + '</div>' : '') +
+    (r.menus ? '<div class="pick">🎆 Silvestrovo: ' + menusTxt(r) + '</div>' : '') +
     (r.note ? '<div class="note">Napomena: ' + esc(r.note) + '</div>' : '') +
     '<div class="btns"><button class="b-ok" onclick="confirmRes(' + r.id + ')">✓ Potvrdi i odaberi stol</button></div>' +
     '<div class="btns"><button class="b-no" onclick="resAct(' + r.id + ',\'reject\',this)">✗ Nema mjesta</button>' +
@@ -528,7 +532,7 @@ function resCard(r, isNew){
 function resDay(n){ loadRes(addDay(RDAY || TODAY, n)); }
 function loadRes(day){
   RDAY = day; document.getElementById('r-day').value = day;
-  api('/api/reservations?day=' + day).then(function(d){ RLIST = d.reservations; TABLES = d.tables; drawRes(); })
+  api('/api/reservations?day=' + day).then(function(d){ RLIST = d.reservations; TABLES = d.tables; NYE_SEATS = d.nye_seats || 40; drawRes(); })
     .catch(function(){ document.getElementById('r-list').textContent = 'Nema veze — provjerite internet.'; });
 }
 function drawRes(){
@@ -548,10 +552,20 @@ function drawRes(){
     return '<div class="rrow ' + st[1] + '"><div class="t">' + esc(r.time) + '<div class="sub">' + (r.day !== RDAY ? dayLabel(r.day) : r.guests + ' os.') + '</div></div>' +
       '<div><div class="who">' + esc(r.name || '—') + (r.day !== RDAY ? ' · ' + r.guests + ' os.' : '') + '</div><div class="sub"><span class="chip ' + st[1] + '">' + st[0] + '</span> ' +
       (r.table_names.length ? '· stol ' + esc(r.table_names.join(' + ')) + ' ' : '') + (r.area ? '· ' + AREA_PREF[r.area] + ' ' : '') +
-      (r.source === 'phone' ? '· 📞 telefon ' : '') + (r.note ? '· ' + esc(r.note) : '') + '</div></div>' +
+      (r.source === 'phone' ? '· 📞 telefon ' : '') + (r.menus ? '· <b>' + menusTxt(r) + '</b> ' : '') + (r.note ? '· ' + esc(r.note) : '') + '</div></div>' +
       '<div class="acts">' + acts + '</div></div>';
   };
+  // 31.12.: guests and menus per sitting, for the kitchen
+  var nye = '';
+  if (RDAY.slice(5) === '12-31') nye = ['18:00', '21:00'].map(function(tm){
+    var rs = list.filter(function(r){ return r.time === tm && ['new', 'confirmed', 'arrived'].indexOf(r.status) >= 0; });
+    var g = 0, f = 0, m = 0, unk = 0;
+    rs.forEach(function(r){ g += r.guests; if (r.menus) { f += r.menus.fish; m += r.menus.meat; } else unk += r.guests; });
+    return '<div class="rrow"><div class="t">' + tm + '<div class="sub">' + (tm === '18:00' ? 'do 20:45' : 'do 23:59') + '</div></div><div><div class="who">🎆 ' + g + ' / ' +
+      (NYE_SEATS) + ' osoba</div><div class="sub">🐟 riblji ' + f + ' · 🥩 mesni ' + m + (unk ? ' · <b>bez odabira ' + unk + '</b>' : '') + '</div></div><div class="acts"></div></div>';
+  }).join('');
   document.getElementById('r-list').innerHTML =
+    (nye ? '<h3 style="margin:.4rem 0 .6rem">🎆 Silvestrovo – večere</h3>' + nye : '') +
     (waiting.length ? '<h3 style="margin:.4rem 0 .6rem;color:#ef6c00">Čeka potvrdu (drugi dani)</h3>' + waiting.map(row).join('') : '') +
     '<h3 style="margin:.8rem 0 .6rem">' + dayLabel(RDAY) + ' · ' + list.length + ' rezervacija · ' + guests + ' osoba</h3>' +
     (list.length ? list.map(row).join('') : '<p class="muted" style="color:#777">Nema rezervacija za ovaj dan.</p>');
@@ -648,14 +662,18 @@ function openPick(p){
     '<label>Osoba<input type="number" id="p-guests" min="1" max="200" value="' + p.guests + '" oninput="pickInfo()"/></label>' +
     '<label>Ime<input id="p-name" maxlength="60"/></label>' +
     '<label>Mobitel<input id="p-phone" type="tel" maxlength="30"/></label>' +
-    '<label>Napomena<input id="p-note" maxlength="300"/></label></div>' : '';
+    '<label>Napomena<input id="p-note" maxlength="300"/></label>' +
+    '<div id="p-nye" hidden style="grid-column:1/-1"><b>🎆 Silvestrovo – meniji</b> ' +
+    '<label style="display:inline-block">🐟 Riblji<input type="number" id="p-fish" min="0" max="200" value="0" style="width:5rem"/></label> ' +
+    '<label style="display:inline-block">🥩 Mesni<input type="number" id="p-meat" min="0" max="200" value="0" style="width:5rem"/></label></div></div>' : '';
   document.getElementById('pick-ok').textContent = p.phone ? '✓ Spremi rezervaciju' : '✓ Potvrdi';
   document.getElementById('pick-sheet').hidden = false;
   pickLoad();
 }
 function closePick(){ document.getElementById('pick-sheet').hidden = true; PICK = null; }
 function pickLoad(){
-  if (PICK.phone){ PICK.day = document.getElementById('p-day').value; PICK.time = document.getElementById('p-time').value; }
+  if (PICK.phone){ PICK.day = document.getElementById('p-day').value; PICK.time = document.getElementById('p-time').value;
+    document.getElementById('p-nye').hidden = !isNyeSitting(PICK.day, PICK.time); }
   api('/api/reservations?day=' + PICK.day).then(function(d){
     TABLES = d.tables; PICK.busy = {}; var hold = (d.hours || 2) * 60;
     d.reservations.forEach(function(r){
@@ -696,9 +714,13 @@ function pickOk(){
   if (PICK.phone){
     var name = document.getElementById('p-name').value.trim();
     if (!name) { alert('Upišite ime gosta.'); return; }
+    var g = parseInt(document.getElementById('p-guests').value, 10), nyeOn = isNyeSitting(PICK.day, PICK.time);
+    var fish = parseInt(document.getElementById('p-fish').value, 10) || 0, meat = parseInt(document.getElementById('p-meat').value, 10) || 0;
+    if (nyeOn && fish + meat !== g && !confirm('Riblji + mesni (' + (fish + meat) + ') nije jednako broju osoba (' + g + '). Spremiti bez menija?')) return;
     btn.disabled = true;
     api('/api/reservations', {method: 'POST', body: JSON.stringify({day: PICK.day, time: PICK.time, guests: parseInt(document.getElementById('p-guests').value, 10),
-      name: name, phone: document.getElementById('p-phone').value, note: document.getElementById('p-note').value, tables: PICK.chosen})})
+      name: name, phone: document.getElementById('p-phone').value, note: document.getElementById('p-note').value, tables: PICK.chosen,
+      fish: nyeOn ? fish : undefined, meat: nyeOn ? meat : undefined})})
       .then(done).catch(function(){ alert('Spremanje nije uspjelo.'); }).then(function(){ btn.disabled = false; });
   } else {
     btn.disabled = true;
