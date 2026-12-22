@@ -9,7 +9,8 @@
 //   POST /api/chat                     {messages, lang} → {reply}  AI assistant (Claude)
 //   POST /api/call                     {table, kind: waiter|bill, pay?: cash|card}  call the waiter / ask for the bill
 //   GET  /api/tables                   [{id, name, area}] – table names for the QR cards and the site
-//   POST /api/reservation              {day, time, guests, area, name, phone, note, lang} → {id, token}
+//   POST /api/reservation              {day, time, guests, area, name, phone, note, lang, fish?, meat?} → {id, token}
+//                                      (31.12. sittings: fish + meat menus must equal guests)
 //   GET  /api/reservation/:id?token=   {state: new|confirmed|rejected|cancelled|arrived|noshow, tables}
 //   POST /api/reservation/:id/cancel   {token}  guest cancels
 // Tables are kept by a fixed id (the number in the QR code, ?stol=12); the name, place on the
@@ -203,6 +204,9 @@ export class Orders extends DurableObject {
       day TEXT NOT NULL, time TEXT NOT NULL, guests INTEGER NOT NULL, area TEXT, name TEXT, phone TEXT, note TEXT,
       lang TEXT, status TEXT NOT NULL DEFAULT 'new', tables TEXT NOT NULL DEFAULT '[]', decided INTEGER)`);
     this.sql.exec('CREATE INDEX IF NOT EXISTS res_day ON reservations (day)');
+    // New Year's dinner: how many fish and meat menus, as JSON {fish, meat}
+    if (!this.sql.exec('PRAGMA table_info(reservations)').toArray().some(c => c.name === 'menus'))
+      this.sql.exec('ALTER TABLE reservations ADD COLUMN menus TEXT');
     this.sql.exec(`CREATE TABLE IF NOT EXISTS tables (
       id INTEGER PRIMARY KEY, name TEXT NOT NULL, area TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL,
       seats INTEGER NOT NULL DEFAULT 4)`);
@@ -378,7 +382,9 @@ export class Orders extends DurableObject {
   resRow(r) {
     const names = this.tableNames();
     const ids = JSON.parse(r.tables || '[]');
-    return { ...r, tables: ids, table_names: ids.map(i => names[i] || String(i)) };
+    let menus = null;
+    try { menus = r.menus ? JSON.parse(r.menus) : null; } catch {}
+    return { ...r, tables: ids, table_names: ids.map(i => names[i] || String(i)), menus };
   }
 
   resMinutes() {
@@ -407,13 +413,16 @@ export class Orders extends DurableObject {
     return { free, all: all - any };
   }
 
+  // Seats still free in a New Year's dinner sitting (phone bookings count too)
+  sittingLeft(day, time) {
+    const seats = parseInt(this.env.NYE_SEATS, 10) || 40;
+    const taken = this.sql.exec(`SELECT COALESCE(SUM(guests), 0) AS n FROM reservations
+      WHERE day = ? AND time = ? AND status IN ('new', 'confirmed', 'arrived')`, day, time).one().n;
+    return Math.max(0, seats - taken);
+  }
+
   resFits(day, time, guests, area) {
-    if (isSitting(day, time)) {
-      const seats = parseInt(this.env.NYE_SEATS, 10) || 40;
-      const taken = this.sql.exec(`SELECT COALESCE(SUM(guests), 0) AS n FROM reservations
-        WHERE day = ? AND time = ? AND status IN ('new', 'confirmed', 'arrived')`, day, time).one().n;
-      return taken + guests <= seats;
-    }
+    if (isSitting(day, time)) return guests <= this.sittingLeft(day, time);
     const need = Math.ceil(guests / RES_PER_TABLE), f = this.resFree(day, time);
     return f.all >= need && (!area || f.free[area] === undefined || f.free[area] >= need);
   }
@@ -427,8 +436,8 @@ export class Orders extends DurableObject {
       for (const a of areas) slots[time][a] = this.resFits(day, time, guests, a);
     }
     for (const time of shortDay(day)?.sittings || []) {
-      const ok = this.resFits(day, time, guests, '');
-      slots[time] = { any: ok, sitting: true };
+      const left = this.sittingLeft(day, time), ok = guests <= left;
+      slots[time] = { any: ok, sitting: true, left };
       for (const a of areas) slots[time][a] = ok;
     }
     return { slots, hours: this.resMinutes() / 60 };
@@ -442,17 +451,17 @@ export class Orders extends DurableObject {
     if (this.count('rp:' + r.phone, now - DAY) >= 3 || this.count('rip:' + ip, now - 10 * 60 * 1000) >= 10) return { error: 'too_many', status: 429 };
     this.sql.exec('INSERT INTO limits (k, at) VALUES (?, ?), (?, ?)', 'rp:' + r.phone, now, 'rip:' + ip, now);
     const token = crypto.randomUUID();
-    const row = this.sql.exec(`INSERT INTO reservations (created, token, source, day, time, guests, area, name, phone, note, lang)
-      VALUES (?, ?, 'web', ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-      now, token, r.day, r.time, r.guests, r.area, r.name, r.phone, r.note, r.lang).one();
+    const row = this.sql.exec(`INSERT INTO reservations (created, token, source, day, time, guests, area, name, phone, note, lang, menus)
+      VALUES (?, ?, 'web', ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      now, token, r.day, r.time, r.guests, r.area, r.name, r.phone, r.note, r.lang, r.menus).one();
     return { id: row.id, token };
   }
 
   // Phone booking entered on the tablet: confirmed straight away
   addPhoneReservation(r) {
-    const row = this.sql.exec(`INSERT INTO reservations (created, token, source, day, time, guests, area, name, phone, note, lang, status, tables, decided)
-      VALUES (?, ?, 'phone', ?, ?, ?, '', ?, ?, ?, 'HR', 'confirmed', ?, ?) RETURNING id`,
-      Date.now(), crypto.randomUUID(), r.day, r.time, r.guests, r.name, r.phone, r.note, JSON.stringify(r.tables), Date.now()).one();
+    const row = this.sql.exec(`INSERT INTO reservations (created, token, source, day, time, guests, area, name, phone, note, lang, status, tables, decided, menus)
+      VALUES (?, ?, 'phone', ?, ?, ?, '', ?, ?, ?, 'HR', 'confirmed', ?, ?, ?) RETURNING id`,
+      Date.now(), crypto.randomUUID(), r.day, r.time, r.guests, r.name, r.phone, r.note, JSON.stringify(r.tables), Date.now(), r.menus).one();
     return { id: row.id };
   }
 
@@ -460,7 +469,7 @@ export class Orders extends DurableObject {
     const r = this.sql.exec('SELECT * FROM reservations WHERE id = ? AND token = ?', id, token).toArray()[0];
     if (!r) return { error: 'not_found', status: 404 };
     const x = this.resRow(r);
-    return { state: x.status, day: x.day, time: x.time, guests: x.guests, tables: x.table_names };
+    return { state: x.status, day: x.day, time: x.time, guests: x.guests, tables: x.table_names, menus: x.menus };
   }
 
   cancelReservation(id, token) {
@@ -474,7 +483,8 @@ export class Orders extends DurableObject {
   reservations(day) {
     const rows = this.sql.exec(`SELECT * FROM reservations WHERE day = ? OR (status = 'new' AND day >= ?)
       ORDER BY day, time, id`, day, zagrebDay()).toArray();
-    return { reservations: rows.map(r => this.resRow(r)), tables: this.tables(), day, hours: this.resMinutes() / 60 };
+    return { reservations: rows.map(r => this.resRow(r)), tables: this.tables(), day, hours: this.resMinutes() / 60,
+      nye_seats: parseInt(this.env.NYE_SEATS, 10) || 40 };
   }
 
   setReservation(id, action, tables) {
@@ -1277,12 +1287,22 @@ function validDayTime(day, time, online) {
   return day > today || min >= zagrebNow().min + 60;
 }
 
+// New Year's dinner: fish + meat menus must add up to the guests. Required online, optional by phone.
+function nyeMenus(body, day, time, guests, required) {
+  if (!isSitting(day, time)) return { menus: null };
+  const fish = parseInt(body?.fish, 10), meat = parseInt(body?.meat, 10);
+  if (fish >= 0 && meat >= 0 && fish + meat === guests) return { menus: JSON.stringify({ fish, meat }) };
+  return required ? null : { menus: null };
+}
+
 function validReservation(body) {
   const day = str(body?.day, 10), time = str(body?.time, 5), guests = parseInt(body?.guests, 10);
   const name = str(body?.name, 60), phone = normPhone(body?.phone);
   if (!validDayTime(day, time, true) || !(guests >= 1 && guests <= RES_MAX_GUESTS) || !name || !phone) return null;
   const area = AREAS.includes(body.area) ? body.area : '';
-  return { day, time, guests, area, name, phone, note: str(body.note, 300), lang: str(body.lang, 4) };
+  const m = nyeMenus(body, day, time, guests, true);
+  if (!m) return null;
+  return { day, time, guests, area, name, phone, note: str(body.note, 300), lang: str(body.lang, 4), menus: m.menus };
 }
 
 function validPhoneReservation(body) {
@@ -1290,7 +1310,8 @@ function validPhoneReservation(body) {
   const name = str(body?.name, 60);
   if (!validDayTime(day, time, false) || !(guests >= 1 && guests <= 200) || !name) return null;
   const tables = Array.isArray(body.tables) ? body.tables.map(tableId).filter(Boolean).slice(0, 20) : [];
-  return { day, time, guests, name, phone: normPhone(body.phone) || str(body.phone, 30), note: str(body.note, 300), tables };
+  return { day, time, guests, name, phone: normPhone(body.phone) || str(body.phone, 30), note: str(body.note, 300), tables,
+    menus: nyeMenus(body, day, time, guests, false).menus };
 }
 
 function validCall(body) {

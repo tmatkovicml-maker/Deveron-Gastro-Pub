@@ -44,7 +44,12 @@ footer{margin-top:40px;color:var(--muted);font-size:.9rem;border-top:1px solid v
 .sit div{flex:1;min-width:140px;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:10px 14px;text-align:center}
 .sit b{display:block;font-size:1.25rem;color:var(--gold)}
 .call{display:inline-block;margin-top:8px;padding:10px 18px;border-radius:10px;background:var(--gold);color:#fff;text-decoration:none;font-weight:bold}
-.menu .desc{display:block;margin-top:3px}
+.mcols{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:8px 0}
+@media (max-width:560px){.mcols{grid-template-columns:1fr}}
+.mcol{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.mcol h4{margin:0 0 6px;color:var(--gold);font-size:1.05rem}
+.mcol ol{margin:0;padding-left:1.2em}
+.mcol li{padding:3px 0;border:0}
 </style>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Event", "name": "Silvestrovo u Deveronu · New Year's Eve dinner at Deveron, Mali Lošinj", "description": "Novogodišnja večera u dva termina, 18:00–20:45 i 21:00–23:59, uz svečani novogodišnji meni (riba ili meso, 69 €); do 16:00 à la carte. New Year's Eve dinner in two sittings, 18:00–20:45 and 21:00–23:59, with a New Year's menu (fish or meat, €69). Booking required.", "offers": {"@type": "Offer", "price": "69.00", "priceCurrency": "EUR", "url": "https://deveronpub.com/silvestrovo.html", "availability": "https://schema.org/LimitedAvailability"}, "startDate": "2026-12-31T18:00:00+01:00", "endDate": "2026-12-31T23:59:00+01:00", "eventStatus": "https://schema.org/EventScheduled", "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode", "image": ["https://deveronpub.com/og-image.jpg"], "location": {"@type": "Restaurant", "name": "Deveron Gastro Pub", "telephone": "+38551231234", "address": {"@type": "PostalAddress", "streetAddress": "Ulica Vladimira Gortana 32", "addressLocality": "Mali Lošinj", "postalCode": "51550", "addressCountry": "HR"}}, "organizer": {"@type": "Organization", "name": "Deveron Gastro Pub", "url": "https://deveronpub.com/"}, "subEvent": [{"@type": "Event", "name": "1. večera / first sitting", "startDate": "2026-12-31T18:00:00+01:00", "endDate": "2026-12-31T20:45:00+01:00", "location": {"@type": "Place", "name": "Deveron Gastro Pub", "address": "Ulica Vladimira Gortana 32, 51550 Mali Lošinj"}}, {"@type": "Event", "name": "2. večera / second sitting", "startDate": "2026-12-31T21:00:00+01:00", "endDate": "2026-12-31T23:59:00+01:00", "location": {"@type": "Place", "name": "Deveron Gastro Pub", "address": "Ulica Vladimira Gortana 32, 51550 Mali Lošinj"}}]}</script>
 </head>
@@ -62,19 +67,13 @@ footer{margin-top:40px;color:var(--muted);font-size:.9rem;border-top:1px solid v
 <div class="sit"><div><b>18:00 – 20:45</b>1. večera</div><div><b>21:00 – 23:59</b>2. večera</div></div>
 <p>Broj mjesta je ograničen, pa je potrebna rezervacija.</p>
 <h3>Novogodišnji meni – riba ili meso</h3>
-<ul class="menu">
-<li><span class="name">Piće dobrodošlice</span></li>
-<li><span class="name">Pozdrav iz kuhinje – hrskavi riblji zalogaj</span></li>
-<li><span class="name">Hladno predjelo</span><span class="desc">🐟 Marinirana tuna s rukolom i selekcijom creskog maslinovog ulja<br/><i>ili</i> 🥩 Carpaccio od junećeg mesa s parmezanom i pinjolima na rukoli</span></li>
-<li><span class="name">Toplo predjelo</span><span class="desc">🐟 Rižoto od sušenih citrusa s tartarom od škampi<br/><i>ili</i> 🥩 Rižoto od miješanih šumskih gljiva i junećih obraza</span></li>
-<li><span class="name">Glavno jelo</span><span class="desc">🐟 File sabljarke na pireu od batata s umakom od bijelog vina<br/><i>ili</i> 🥩 Pačja prsa na pireu od batata s umakom od crnog vina</span></li>
-<li><span class="name">Desert</span></li>
-</ul>
-<p class="desc">Kod svakog slijeda birate ribu ili meso.</p>
+<div class="mcols"><div class="mcol"><h4>🐟 Riblji meni</h4><ol><li>Piće dobrodošlice</li><li>Pozdrav iz kuhinje – hrskavi riblji zalogaj</li><li>Marinirana tuna s rukolom i selekcijom creskog maslinovog ulja</li><li>Rižoto od sušenih citrusa s tartarom od škampi</li><li>File sabljarke na pireu od batata s umakom od bijelog vina</li><li>Desert</li></ol></div><div class="mcol"><h4>🥩 Mesni meni</h4><ol><li>Piće dobrodošlice</li><li>Pozdrav iz kuhinje – hrskavi riblji zalogaj</li><li>Carpaccio od junećeg mesa s parmezanom i pinjolima na rukoli</li><li>Rižoto od miješanih šumskih gljiva i junećih obraza</li><li>Pačja prsa na pireu od batata s umakom od crnog vina</li><li>Desert</li></ol></div></div>
+<p class="desc">Svaki gost bira riblji ili mesni meni – odabir unosite pri online rezervaciji.</p>
 <p class="big">Cijena: 69,00 €</p>
+<p><a href="/silvestrovo-meni.jpg" target="_blank" rel="noopener">📄 Letak (JPG)</a></p>
 <h3>Tijekom dana</h3>
 <p>31. prosinca do 16:00 radimo kao i inače, s jelima s jelovnika (à la carte). Online rezervacije za ručak primamo do 15:00. Navečer je samo svečani novogodišnji meni u dva termina.</p>
-<a class="call" href="/#res">Rezervirajte online</a> <a class="call" href="tel:+38551231234">ili nazovite: 051 231 234</a>
+<a class="call" href="/#silvestrovo">✨ Rezervirajte Silvestrovo online</a> <a class="call" href="tel:+38551231234">ili nazovite: 051 231 234</a>
 <h3>Blagdani i domjenci</h3>
 <p>Otvoreni smo i za blagdane, svaki dan od 08:00 do 24:00 (kuhinja do 22:00). Zatvoreni smo samo 25. prosinca. Za božićne i novogodišnje domjenke tvrtki, prijatelja i obitelji javite nam se na vrijeme – sve dogovaramo po vašoj mjeri.</p>
 </section>
@@ -85,19 +84,13 @@ footer{margin-top:40px;color:var(--muted);font-size:.9rem;border-top:1px solid v
 <div class="sit"><div><b>18:00 – 20:45</b>First sitting</div><div><b>21:00 – 23:59</b>Second sitting</div></div>
 <p>Places are limited, so booking is required.</p>
 <h3>New Year's menu – fish or meat</h3>
-<ul class="menu">
-<li><span class="name">Welcome drink</span></li>
-<li><span class="name">Greeting from the kitchen – crispy fish bite</span></li>
-<li><span class="name">Cold starter</span><span class="desc">🐟 Marinated tuna with rocket and a selection of Cres olive oils<br/><i>or</i> 🥩 Beef carpaccio with parmesan and pine nuts on rocket</span></li>
-<li><span class="name">Warm starter</span><span class="desc">🐟 Dried citrus risotto with scampi tartare<br/><i>or</i> 🥩 Risotto with mixed wild mushrooms and beef cheeks</span></li>
-<li><span class="name">Main course</span><span class="desc">🐟 Swordfish fillet on sweet potato purée with white wine sauce<br/><i>or</i> 🥩 Duck breast on sweet potato purée with red wine sauce</span></li>
-<li><span class="name">Dessert</span></li>
-</ul>
-<p class="desc">For each course you choose fish or meat.</p>
+<div class="mcols"><div class="mcol"><h4>🐟 Fish menu</h4><ol><li>Welcome drink</li><li>Greeting from the kitchen – crispy fish bite</li><li>Marinated tuna with rocket and a selection of Cres olive oils</li><li>Dried citrus risotto with scampi tartare</li><li>Swordfish fillet on sweet potato purée with white wine sauce</li><li>Dessert</li></ol></div><div class="mcol"><h4>🥩 Meat menu</h4><ol><li>Welcome drink</li><li>Greeting from the kitchen – crispy fish bite</li><li>Beef carpaccio with parmesan and pine nuts on rocket</li><li>Risotto with mixed wild mushrooms and beef cheeks</li><li>Duck breast on sweet potato purée with red wine sauce</li><li>Dessert</li></ol></div></div>
+<p class="desc">Each guest chooses the fish or the meat menu – you pick them when booking online.</p>
 <p class="big">Price: 69,00 €</p>
+<p><a href="/silvestrovo-meni.jpg" target="_blank" rel="noopener">📄 Flyer (JPG)</a></p>
 <h3>During the day</h3>
 <p>On 31 December we serve our regular à la carte menu until 16:00. Online bookings for lunch are open until 15:00. In the evening there is only the festive New Year's menu in two sittings.</p>
-<a class="call" href="/?lang=en#res">Book online</a> <a class="call" href="tel:+38551231234">or call +385 51 231 234</a>
+<a class="call" href="/?lang=en#silvestrovo">✨ Book New Year's Eve online</a> <a class="call" href="tel:+38551231234">or call +385 51 231 234</a>
 <h3>Holidays and parties</h3>
 <p>We are open over the holidays, every day from 08:00 to midnight (kitchen until 22:00), and closed only on 25 December. For Christmas and New Year parties for companies, friends and family, get in touch early and we will plan it with you.</p>
 </section>
@@ -108,19 +101,13 @@ footer{margin-top:40px;color:var(--muted);font-size:.9rem;border-top:1px solid v
 <div class="sit"><div><b>18:00 – 20:45</b>1. Durchgang</div><div><b>21:00 – 23:59</b>2. Durchgang</div></div>
 <p>Die Plätze sind begrenzt, eine Reservierung ist nötig.</p>
 <h3>Silvestermenü – Fisch oder Fleisch</h3>
-<ul class="menu">
-<li><span class="name">Begrüßungsgetränk</span></li>
-<li><span class="name">Gruß aus der Küche – knuspriger Fischhappen</span></li>
-<li><span class="name">Kalte Vorspeise</span><span class="desc">🐟 Marinierter Thunfisch mit Rucola und einer Auswahl an Olivenölen von Cres<br/><i>oder</i> 🥩 Rindercarpaccio mit Parmesan und Pinienkernen auf Rucola</span></li>
-<li><span class="name">Warme Vorspeise</span><span class="desc">🐟 Risotto mit getrockneten Zitrusfrüchten und Scampi-Tatar<br/><i>oder</i> 🥩 Risotto mit gemischten Waldpilzen und Rinderbäckchen</span></li>
-<li><span class="name">Hauptgang</span><span class="desc">🐟 Schwertfischfilet auf Süßkartoffelpüree mit Weißweinsauce<br/><i>oder</i> 🥩 Entenbrust auf Süßkartoffelpüree mit Rotweinsauce</span></li>
-<li><span class="name">Dessert</span></li>
-</ul>
-<p class="desc">Bei jedem Gang wählen Sie Fisch oder Fleisch.</p>
+<div class="mcols"><div class="mcol"><h4>🐟 Fischmenü</h4><ol><li>Begrüßungsgetränk</li><li>Gruß aus der Küche – knuspriger Fischhappen</li><li>Marinierter Thunfisch mit Rucola und einer Auswahl an Olivenölen von Cres</li><li>Risotto mit getrockneten Zitrusfrüchten und Scampi-Tatar</li><li>Schwertfischfilet auf Süßkartoffelpüree mit Weißweinsauce</li><li>Dessert</li></ol></div><div class="mcol"><h4>🥩 Fleischmenü</h4><ol><li>Begrüßungsgetränk</li><li>Gruß aus der Küche – knuspriger Fischhappen</li><li>Rindercarpaccio mit Parmesan und Pinienkernen auf Rucola</li><li>Risotto mit gemischten Waldpilzen und Rinderbäckchen</li><li>Entenbrust auf Süßkartoffelpüree mit Rotweinsauce</li><li>Dessert</li></ol></div></div>
+<p class="desc">Jeder Gast wählt das Fisch- oder das Fleischmenü – die Auswahl treffen Sie bei der Online-Reservierung.</p>
 <p class="big">Preis: 69,00 €</p>
+<p><a href="/silvestrovo-meni.jpg" target="_blank" rel="noopener">📄 Flyer (JPG)</a></p>
 <h3>Tagsüber</h3>
 <p>Am 31. Dezember servieren wir bis 16:00 Uhr wie gewohnt à la carte. Online-Reservierungen für mittags sind bis 15:00 Uhr möglich. Am Abend gibt es nur das festliche Silvestermenü in zwei Durchgängen.</p>
-<a class="call" href="/?lang=de#res">Online reservieren</a> <a class="call" href="tel:+38551231234">oder anrufen: +385 51 231 234</a>
+<a class="call" href="/?lang=de#silvestrovo">✨ Silvester online reservieren</a> <a class="call" href="tel:+38551231234">oder anrufen: +385 51 231 234</a>
 <h3>Feiertage und Feiern</h3>
 <p>Auch im Winter und an den Feiertagen geöffnet – täglich 08:00–24:00 Uhr (Küche bis 22:00), nur am 25. Dezember geschlossen. Weihnachts- und Silvesterfeiern für Firmen, Freunde und Familie: bitte rechtzeitig anfragen.</p>
 </section>
@@ -131,19 +118,13 @@ footer{margin-top:40px;color:var(--muted);font-size:.9rem;border-top:1px solid v
 <div class="sit"><div><b>18:00 – 20:45</b>1° turno</div><div><b>21:00 – 23:59</b>2° turno</div></div>
 <p>I posti sono limitati, è necessaria la prenotazione.</p>
 <h3>Menu di Capodanno – pesce o carne</h3>
-<ul class="menu">
-<li><span class="name">Drink di benvenuto</span></li>
-<li><span class="name">Benvenuto dello chef – bocconcino croccante di pesce</span></li>
-<li><span class="name">Antipasto freddo</span><span class="desc">🐟 Tonno marinato con rucola e una selezione di oli d'oliva di Cherso<br/><i>oppure</i> 🥩 Carpaccio di manzo con parmigiano e pinoli su rucola</span></li>
-<li><span class="name">Antipasto caldo</span><span class="desc">🐟 Risotto agli agrumi essiccati con tartare di scampi<br/><i>oppure</i> 🥩 Risotto ai funghi di bosco misti e guance di manzo</span></li>
-<li><span class="name">Piatto principale</span><span class="desc">🐟 Filetto di pesce spada su purè di patate dolci con salsa al vino bianco<br/><i>oppure</i> 🥩 Petto d'anatra su purè di patate dolci con salsa al vino rosso</span></li>
-<li><span class="name">Dessert</span></li>
-</ul>
-<p class="desc">Per ogni portata scegliete pesce o carne.</p>
+<div class="mcols"><div class="mcol"><h4>🐟 Menu di pesce</h4><ol><li>Drink di benvenuto</li><li>Benvenuto dello chef – bocconcino croccante di pesce</li><li>Tonno marinato con rucola e una selezione di oli d'oliva di Cherso</li><li>Risotto agli agrumi essiccati con tartare di scampi</li><li>Filetto di pesce spada su purè di patate dolci con salsa al vino bianco</li><li>Dessert</li></ol></div><div class="mcol"><h4>🥩 Menu di carne</h4><ol><li>Drink di benvenuto</li><li>Benvenuto dello chef – bocconcino croccante di pesce</li><li>Carpaccio di manzo con parmigiano e pinoli su rucola</li><li>Risotto ai funghi di bosco misti e guance di manzo</li><li>Petto d'anatra su purè di patate dolci con salsa al vino rosso</li><li>Dessert</li></ol></div></div>
+<p class="desc">Ogni ospite sceglie il menu di pesce o di carne – la scelta si fa nella prenotazione online.</p>
 <p class="big">Prezzo: 69,00 €</p>
+<p><a href="/silvestrovo-meni.jpg" target="_blank" rel="noopener">📄 Volantino (JPG)</a></p>
 <h3>Durante il giorno</h3>
 <p>Il 31 dicembre fino alle 16:00 serviamo come sempre il menu à la carte. Le prenotazioni online per il pranzo sono aperte fino alle 15:00. La sera c'è solo il menu festivo di Capodanno in due turni.</p>
-<a class="call" href="/?lang=it#res">Prenotate online</a> <a class="call" href="tel:+38551231234">o chiamate il +385 51 231 234</a>
+<a class="call" href="/?lang=it#silvestrovo">✨ Prenotate San Silvestro online</a> <a class="call" href="tel:+38551231234">o chiamate il +385 51 231 234</a>
 <h3>Feste e cene di gruppo</h3>
 <p>Siamo aperti anche d'inverno e durante le feste, tutti i giorni dalle 08:00 alle 24:00 (cucina fino alle 22:00), chiusi solo il 25 dicembre. Per cene aziendali e feste di Natale e Capodanno contattateci per tempo.</p>
 </section>
